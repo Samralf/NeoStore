@@ -40,6 +40,12 @@ test('configuration requires owner/password/origin, rejects LIVE, encrypts and m
  assert.equal((await config.POST(request({...credentials,password,secretKey:'',hmacSecret:'',apiKey:''}))).status,200);
  assert.deepEqual(await pay.paymobConfig(),credentials);
 });
+test('account check returns Paymob merchant ID without exposing the API token',async()=>{
+ globalThis.fetch=async(url,options)=>{assert.equal(url,'https://accept.paymob.com/api/auth/tokens');assert.equal(JSON.parse(options.body).api_key,credentials.apiKey);return Response.json({profile:{id:1004698},token:'provider-private-token'});};
+ const response=await config.POST(request({action:'account',password}));
+ assert.equal(response.status,200);
+ const text=await response.text();assert.deepEqual(JSON.parse(text),{mid:1004698,expectedMid:1004698,match:true});assert.ok(!text.includes('provider-private-token'));
+});
 test('test intention uses saved server-side amount and encrypted checkout, without customer orders',async()=>{
  let calls=0;
  globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,'https://accept.paymob.com/v1/intention/');const b=JSON.parse(options.body);assert.equal(b.amount,10000);assert.deepEqual(b.payment_methods,[123]);assert.equal(b.notification_url,'https://neo.example/api/paymob/webhook');return Response.json({id:'intention',intention_order_id:765,client_secret:'private-client-secret'});};

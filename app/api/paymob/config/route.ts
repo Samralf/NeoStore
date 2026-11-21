@@ -23,6 +23,17 @@ export async function POST(r:Request){
  const hash=await currentPasswordHash();if(!hash||!await verifyPassword(b.password,hash))return reply({error:'كلمة مرور النظام غير صحيحة. استخدم كلمة مرور دخول Neo Coffee وليس Paymob.'},403);
  if(version!==await authVersion())return reply({error:'Sign in again'},401);
  const previous=await paymobConfig();
+ if(b.action==='account'){
+  if(!previous?.apiKey)return reply({error:'احفظ API Key من حساب Paymob المطلوب أولًا.'},409);
+  try{
+   const response=await fetch('https://accept.paymob.com/api/auth/tokens',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(12000),body:JSON.stringify({api_key:previous.apiKey})});
+   if(!response.ok)return reply({error:`Paymob رفض API Key (HTTP ${response.status}). انسخ API Key من حساب MID 1004698 واحفظه.`},502);
+   const data=await response.json() as {profile?:{id?:number}};
+   const mid=data.profile?.id;
+   if(!Number.isSafeInteger(mid))return reply({error:'Paymob لم يرجع رقم الحساب. راجع API Key.'},502);
+   return reply({mid,expectedMid:1004698,match:mid===1004698});
+  }catch{return reply({error:'تعذر الاتصال بـPaymob للتحقق من رقم الحساب. حاول مرة أخرى.'},503);}
+ }
  if(b.action==='test'){
   if(!previous||previous.mode!=='test')return reply({error:'احفظ مفاتيح Test أولًا قبل فتح الاختبار.'},409);
   if(typeof b.phone!=='string'||!/^\+?20\d{10}$|^01[0125]\d{8}$/.test(b.phone)||typeof b.email!=='string'||b.email.length>254||!/^\S+@\S+\.\S+$/.test(b.email))return reply({error:'اكتب رقم موبايل مصري صحيح وإيميل صحيح في نموذج الاختبار.'},400);
