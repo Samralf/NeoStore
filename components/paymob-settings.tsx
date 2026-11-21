@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-type Status={publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;webhookUrl:string;redirectUrl:string};
+type Status={publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;lastTest?:{created_at:string;state:string;integration_ids:string;http_status:number|null;reason:string|null}|null;webhookUrl:string;redirectUrl:string};
 export default function PaymobSettings(){
  const [status,setStatus]=useState<Status|null>(null),[publicKey,setPublic]=useState(''),[ids,setIds]=useState(''),[apiKey,setApi]=useState(''),[secretKey,setSecret]=useState(''),[hmacSecret,setHmac]=useState(''),[password,setPassword]=useState(''),[testPassword,setTestPassword]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[testMessage,setTestMessage]=useState('');
  async function load(){const r=await fetch('/api/paymob/config');const d=await r.json<Status&{error?:string}>();if(!r.ok)throw new Error(d.error||'تعذر تحميل الإعدادات');setStatus(d);setPublic(d.publicKey);setIds(d.integrationIds.join(', '));}
@@ -12,11 +12,11 @@ export default function PaymobSettings(){
   setBusy(true);notify(action==='test'?'جاري الاتصال بـ Paymob وتجهيز صفحة الدفع…':'جاري حفظ الإعدادات…');
   try{
    const r=await fetch('/api/paymob/config',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(35000),body:JSON.stringify({action,mode:'test',publicKey,apiKey,secretKey,hmacSecret,integrationIds:ids.split(/[,\s]+/).filter(Boolean).map(Number),password:action==='test'?testPassword:password,phone:phone.trim(),email:email.trim()})});
-   const d=await r.json<{error?:string;url?:string}>();
-   if(!r.ok)throw new Error(d.error||'تعذر تنفيذ الطلب. حاول مرة أخرى.');
+   const d=await r.json<{error?:string;url?:string;integrationId?:number;diagnostics?:{integrationId:number;httpStatus:number|null;reason:string}[]}>();
+   if(!r.ok)throw new Error([d.error||'تعذر تنفيذ الطلب. حاول مرة أخرى.',...(d.diagnostics||[]).map(item=>`ID ${item.integrationId}: ${item.httpStatus||'اتصال'} — ${item.reason}`)].join('\n'));
    if(action==='test'){
     if(!d.url?.startsWith('/payment/return?attempt='))throw new Error('لم يتم تجهيز رابط الاختبار. حاول مرة أخرى.');
-    setTestPassword('');notify('تم تجهيز الاختبار، جاري فتح صفحة الدفع…');window.location.assign(d.url);return;
+    setTestPassword('');notify(`تم تجهيز اختبار Integration ID ${d.integrationId||''}، جاري فتح صفحة الدفع…`);window.location.assign(d.url);return;
    }
    setPassword('');setApi('');setSecret('');setHmac('');await load();notify('تم حفظ مفاتيح الاختبار مشفّرة. افتح الاختبار من النموذج أدناه.');
   }catch(e){notify(e instanceof Error&&e.name==='TimeoutError'?'الاتصال استغرق وقتًا طويلًا. حدّث الصفحة وتحقق من الاتصال قبل المحاولة مرة أخرى.':e instanceof Error?e.message:'تعذر الاتصال');}finally{setBusy(false);}
@@ -36,6 +36,7 @@ export default function PaymobSettings(){
   </form>
   <p role="status" aria-live="polite">{message}</p>
   {status&&<div style={{marginTop:24,display:'grid',gap:12}}>
+   <div className={status.lastTest?.state==='error'?'form-error':'form-success'} role="status" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{status.lastTest?`آخر اختبار بعد حفظ المفاتيح: ${status.lastTest.state} — ${status.lastTest.created_at}\nIntegration IDs: ${status.lastTest.integration_ids}${status.lastTest.http_status?`\nرد Paymob: ${status.lastTest.http_status} ${status.lastTest.reason||''}`:''}`:'لم يُجرَ اختبار بعد آخر حفظ للمفاتيح.'}</div>
    <label>Webhook URL<input dir="ltr" readOnly value={status.webhookUrl}/></label>
    <label>Redirect URL<input dir="ltr" readOnly value={status.redirectUrl}/></label>
    <h3>اختبار دفع 100 جنيه — دون خصم حقيقي</h3>
@@ -46,7 +47,7 @@ export default function PaymobSettings(){
     <label>كلمة مرور نظام Neo Coffee لفتح الاختبار<input type="password" autoComplete="current-password" value={testPassword} onChange={e=>setTestPassword(e.target.value)} required aria-describedby="paymob-test-password-help"/></label>
     <small id="paymob-test-password-help">اكتب كلمة مرور دخول النظام، وليست كلمة مرور Paymob. حفظ الإعدادات لا يحفظ كلمة المرور.</small>
     <button type="submit" className="primary" disabled={busy}>{busy?'جاري التنفيذ…':'فتح اختبار Paymob بالإعدادات المحفوظة'}</button>
-    <p role="status" aria-live="polite">{testMessage}</p>
+    <p role="status" aria-live="polite" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{testMessage}</p>
    </form>
    <p>{status.testVerified?'تم استلام تأكيد دفع تجريبي صحيح.':'لم يتم تأكيد دفع تجريبي حتى الآن.'}</p>
   </div>}
