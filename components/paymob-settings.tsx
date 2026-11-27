@@ -2,12 +2,12 @@
 import {useEffect,useState} from 'react';
 type Status={publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;lastTest?:{created_at:string;state:string;integration_ids:string;http_status:number|null;reason:string|null}|null;webhookUrl:string;redirectUrl:string};
 export default function PaymobSettings(){
- const [status,setStatus]=useState<Status|null>(null),[publicKey,setPublic]=useState(''),[ids,setIds]=useState(''),[apiKey,setApi]=useState(''),[secretKey,setSecret]=useState(''),[hmacSecret,setHmac]=useState(''),[password,setPassword]=useState(''),[testPassword,setTestPassword]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[testMessage,setTestMessage]=useState('');
+ const [status,setStatus]=useState<Status|null>(null),[publicKey,setPublic]=useState(''),[ids,setIds]=useState(''),[apiKey,setApi]=useState(''),[secretKey,setSecret]=useState(''),[hmacSecret,setHmac]=useState(''),[password,setPassword]=useState(''),[testPassword,setTestPassword]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[testMessage,setTestMessage]=useState(''),[accountMessage,setAccountMessage]=useState('');
  async function load(){const r=await fetch('/api/paymob/config');const d=await r.json<Status&{error?:string}>();if(!r.ok)throw new Error(d.error||'تعذر تحميل الإعدادات');setStatus(d);setPublic(d.publicKey);setIds(d.integrationIds.join(', '));}
  useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
  async function submit(action:'save'|'test'|'account'){
   if(busy)return;
-  const notify=action==='save'?setMessage:setTestMessage;
+  const notify=action==='save'?setMessage:action==='account'?setAccountMessage:setTestMessage;
   if(action==='test'&&(!status?.hasSecretKey||!status?.hasHmac)){notify('احفظ Secret Key وHMAC في الإعدادات أولًا.');return;}
   setBusy(true);notify(action==='test'?'جاري الاتصال بـ Paymob وتجهيز صفحة الدفع…':action==='account'?'جاري فحص رقم حساب Paymob…':'جاري حفظ الإعدادات…');
   try{
@@ -50,6 +50,7 @@ export default function PaymobSettings(){
     <button type="submit" className="primary" disabled={busy}>{busy?'جاري التنفيذ…':'فتح اختبار Paymob بالإعدادات المحفوظة'}</button>
     <button type="button" className="secondary" disabled={busy||!status.hasApiKey} onClick={()=>void submit('account')}>فحص رقم الحساب المرتبط بـ API Key</button>
     <small>الفحص يؤكد حساب API Key فقط. نجاح إنشاء الدفع هو الاختبار النهائي لتطابق Secret Key مع Integration IDs.</small>
+    <p role="status" aria-live="polite" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{accountMessage}</p>
     <p role="status" aria-live="polite" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{testMessage}</p>
    </form>
    <p>{status.testVerified?'تم استلام تأكيد دفع تجريبي صحيح.':'لم يتم تأكيد دفع تجريبي حتى الآن.'}</p>
