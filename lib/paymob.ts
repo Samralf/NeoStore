@@ -20,10 +20,22 @@ export async function setupPaymob(){ready??=(async()=>{
   env.DB.prepare("CREATE TABLE IF NOT EXISTS paymob_attempts(id TEXT PRIMARY KEY,order_id INTEGER UNIQUE,reference TEXT NOT NULL,amount_cents INTEGER NOT NULL,mode TEXT NOT NULL,state TEXT NOT NULL,integration_ids TEXT NOT NULL,hmac_cipher TEXT NOT NULL,provider_order_id TEXT UNIQUE,intention_id TEXT,checkout_cipher TEXT,expires_at INTEGER NOT NULL,transaction_id TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"),
   env.DB.prepare('CREATE TABLE IF NOT EXISTS paymob_events(event_key TEXT PRIMARY KEY,attempt_id TEXT NOT NULL,transaction_id TEXT NOT NULL,result TEXT NOT NULL,mutation_token TEXT NOT NULL,created_at TEXT NOT NULL)'),
   env.DB.prepare('CREATE TABLE IF NOT EXISTS paymob_diagnostics(attempt_id TEXT PRIMARY KEY,http_status INTEGER,reason TEXT NOT NULL,created_at TEXT NOT NULL)'),
+  env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS paymob_store_test_reference ON paymob_attempts(reference) WHERE reference GLOB 'TEST-SHOP-*'"),
   env.DB.prepare("CREATE TRIGGER IF NOT EXISTS paymob_amount_lock BEFORE UPDATE OF total,payment_method ON orders WHEN EXISTS(SELECT 1 FROM paymob_attempts WHERE order_id=OLD.id) AND (NEW.total<>OLD.total OR NEW.payment_method<>OLD.payment_method) BEGIN SELECT RAISE(ABORT,'Paymob amount is locked'); END"),
  ]);
 })();try{await ready;}catch(e){ready=undefined;throw e;}}
 export async function paymobConfig(){await setupPaymob();const row=await env.DB.prepare("SELECT value FROM settings WHERE key='paymob_credentials'").first<{value:string}>();return row?JSON.parse(await unseal(row.value)) as PaymobConfig:null;}
+export function isPaymobTester(customer: number | null) {
+ const configured = (env as unknown as {PAYMOB_TEST_CUSTOMER_ID?: string}).PAYMOB_TEST_CUSTOMER_ID;
+ return customer !== null && customer > 0 && String(customer) === configured;
+}
+export async function shopTestConfig(customer: number | null) {
+ if (!isPaymobTester(customer)) return null;
+ const config = await paymobConfig();
+ if (config?.mode !== 'test' || !/^(?:egy_)?sk_test_\S+$/.test(config.secretKey) ||
+     !/^(?:egy_)?pk_test_\S+$/.test(config.publicKey) || !config.hmacSecret || !config.integrationIds?.length) return null;
+ return config;
+}
 export async function savePaymobConfig(config:PaymobConfig){await setupPaymob();await env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES('paymob_credentials',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(await seal(JSON.stringify(config)),new Date().toISOString()).run();}
 export function reply(body:unknown,status=200,headers:Record<string,string>={}){return Response.json(body,{status,headers:{'cache-control':'no-store','referrer-policy':'no-referrer',...headers}});}
 export function originAllowed(r:Request){return r.headers.get('origin')===new URL(r.url).origin;}
@@ -43,7 +55,13 @@ export async function createPaymobAttempt(config:PaymobConfig,reference:string,a
  if(orderId){const existing=await env.DB.prepare('SELECT id FROM paymob_attempts WHERE order_id=?').bind(orderId).first<{id:string}>();if(existing)return existing.id;}
  const inserted=await env.DB.prepare("INSERT OR IGNORE INTO paymob_attempts(id,order_id,reference,amount_cents,mode,state,integration_ids,hmac_cipher,expires_at,created_at,updated_at) SELECT ?,?,?,?,?,'creating',?,?,?, ?,? WHERE ? IS NULL OR EXISTS(SELECT 1 FROM orders WHERE id=? AND status='awaiting_payment' AND payment_status='unpaid' AND payment_method='paymob' AND ROUND(total*100)=?)")
   .bind(id,orderId,reference,amountCents,config.mode,JSON.stringify(config.integrationIds),await seal(config.hmacSecret),Date.now()+3600000,now,now,orderId,orderId,amountCents).run();
- if(!inserted.meta.changes){const existing=await env.DB.prepare('SELECT id FROM paymob_attempts WHERE order_id=?').bind(orderId).first<{id:string}>();if(existing)return existing.id;throw new Error('Order changed before payment');}
+ if(!inserted.meta.changes){
+  const existing=orderId
+   ? await env.DB.prepare('SELECT id FROM paymob_attempts WHERE order_id=?').bind(orderId).first<{id:string}>()
+   : await env.DB.prepare("SELECT id FROM paymob_attempts WHERE reference=? AND mode='test' AND order_id IS NULL AND amount_cents=?").bind(reference,amountCents).first<{id:string}>();
+  if(existing)return existing.id;
+  throw new Error('Order changed before payment');
+ }
  try{
   const names=billing.name.trim().split(/\s+/);
   const response=await fetch(base+'/v1/intention/',{method:'POST',headers:{Authorization:`Token ${config.secretKey}`,'content-type':'application/json'},signal:AbortSignal.timeout(20000),body:JSON.stringify({amount:amountCents,currency:'EGP',payment_methods:config.integrationIds,special_reference:reference,expiration:3600,billing_data:{first_name:names[0]||'Customer',last_name:names.slice(1).join(' ')||'Customer',phone_number:billing.phone,email:billing.email||'NA',street:billing.address,city:billing.city,state:billing.city,country:'EGY',building:'NA',floor:'NA',apartment:'NA',postal_code:'NA'},notification_url:origin+'/api/paymob/webhook',redirection_url:origin+'/payment/return?attempt='+id})});

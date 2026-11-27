@@ -179,6 +179,44 @@ test('Google checkout skips OTP and preserves the free-shipping amount; guests s
   assert.equal((await submit(`neo_customer=${await customerCookie(999999)}`)).status,401,'a removed customer has no checkout access');
 });
 
+test('the tester can pay the server cart total through hosted sandbox checkout without a stock reservation',async(t)=>{
+  const {savePaymobConfig}=await import('../lib/paymob.ts');
+  const {savePaymentConfig}=await import('../lib/payments.ts');
+  const storeOrders=await import('../app/api/store/orders/route.ts');
+  const methods=await import('../app/api/store/payments/route.ts');
+  globalThis.testEnv.PAYMOB_TEST_CUSTOMER_ID='900';
+  globalThis.testEnv.PUBLIC_SITE_URL='https://local';
+  await savePaymobConfig({mode:'test',publicKey:'pk_test_example',secretKey:'sk_test_example',hmacSecret:'example',integrationIds:[4870529,6049320]});
+  await savePaymentConfig({cash:true,paymob:true,instapay:false,paymobConfigured:false,instapayImage:null});
+  const checkoutKey=crypto.randomUUID();
+  const requestFor=async(id,method='GET')=>new Request('https://local/api/store/'+(method==='GET'?'payments':'orders'),{
+    method,headers:{origin:'https://local',cookie:'neo_customer='+await customerCookie(id)},
+    ...(method==='POST'?{body:JSON.stringify({checkoutKey,paymentMethod:'paymob',name:'Tester',phone:'01000000000',governorate:'Cairo',address:'Test address',items:[{id:1,quantity:1}],total:1})}:{}),
+  });
+  const snapshot=()=>sqlite.prepare('SELECT (SELECT COUNT(*) FROM orders) AS orders,reserved_quantity,website_quantity FROM products WHERE id=1').get();
+  const before=snapshot();
+  for(const [id,allowed] of [[901,false],[900,true]]){
+    const response=await methods.GET(await requestFor(id));
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    assert.equal((await response.json()).methods.find(m=>m.id==='paymob').configured,allowed);
+  }
+  assert.equal((await storeOrders.POST(await requestFor(901,'POST'))).status,503);
+  const amount=sqlite.prepare('SELECT subtotal FROM orders WHERE customer_id=900 LIMIT 1').get().subtotal;
+  const provider=t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,'https://accept.paymob.com/v1/intention/');
+    assert.equal(JSON.parse(options.body).amount,Math.round(amount*100));
+    return Response.json({id:'shop-test',intention_order_id:719,client_secret:'example-client-secret'});
+  });
+  const post=async()=>storeOrders.POST(await requestFor(900,'POST'));
+  const results=await Promise.all([post(),post()]);
+  const [first,second]=await Promise.all(results.map(r=>r.json()));
+  assert.equal(first.testPayment,true);
+  assert.equal(first.attempt,second.attempt);
+  assert.equal(provider.mock.callCount(),1);
+  assert.equal(sqlite.prepare('SELECT state FROM paymob_attempts WHERE id=?').get(first.attempt).state,'ready');
+  assert.deepEqual(snapshot(),before);
+});
+
 test('password login works by email and verified mobile, protects changes, and limits attempts',async()=>{
   const auth=await import('../app/api/store/auth/password/route.ts');
   sqlite.exec("INSERT INTO customer_accounts(customer_id,phone,phone_verified_at,created_at) VALUES(901,'+201111111111','now','now')");

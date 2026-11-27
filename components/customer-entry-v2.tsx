@@ -6,7 +6,8 @@ import CustomerPasswordSettings from './customer-password-settings';
 
 type Intent = 'signin' | 'signup' | 'guest';
 type User = { id: number; name: string; phone: string };
-type Props = { arabic: boolean; intent: Intent; close: () => void; onLogin: (u: User) => void; onVerified?: () => Promise<{ orderNumber: string; paymentMethod: string } | void>; authenticated?: boolean; loginError?:string };
+type CheckoutResult = { orderNumber: string; paymentMethod: string } | {redirecting: true};
+type Props = { arabic: boolean; intent: Intent; close: () => void; onLogin: (u: User) => void; onVerified?: () => Promise<CheckoutResult | void>; authenticated?: boolean; loginError?:string };
 const tr = (arabic: boolean, en: string, ar: string) => arabic ? ar : en;
 
 export default function CustomerEntryV2({ arabic, intent: initial, close, onLogin, onVerified, authenticated = false,loginError='' }: Props) {
@@ -43,6 +44,7 @@ export default function CustomerEntryV2({ arabic, intent: initial, close, onLogi
     orderStarted.current = true; setBusy(true); setError('');
     try {
       const order = await onVerified();
+      if (order && 'redirecting' in order) return;
       if (order) { setOrderNumber(order.orderNumber); setPaymentMethod(order.paymentMethod); }
       setStep(3);
     } catch (reason) {
@@ -90,7 +92,12 @@ export default function CustomerEntryV2({ arabic, intent: initial, close, onLogi
       onLogin(data.user);
       if (onVerified) { setStep(1); setBusy(false); return; }
     }
-    try { const order = await onVerified?.(); if (order) { setOrderNumber(order.orderNumber); setPaymentMethod(order.paymentMethod); } setStep(3); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create order'); }
+    try {
+      const order = await onVerified?.();
+      if (order && 'redirecting' in order) return;
+      if (order) { setOrderNumber(order.orderNumber); setPaymentMethod(order.paymentMethod); }
+      setStep(3);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create order'); }
     setBusy(false);
   }
   async function uploadReceipt() {

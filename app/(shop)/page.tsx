@@ -31,7 +31,7 @@ type StoreItem = {
 };
 type StoreProductResponse = { id: number; code: string; name_ar: string; name_en?: string | null; category?: string; special_price?: number | null; sale_price: number; variant?: string | null; website_quantity: number; image_url?: string | null };
 type StoreUser = { id: number; name: string; phone: string; email?: string | null; governorate?: string | null; address?: string | null; google_authenticated?: number };
-type CreateOrderResponse = { orderNumber: string; paymentMethod: string; total: number; status: string; error?: string };
+type CreateOrderResponse = { orderNumber: string; paymentMethod: string; total: number; status: string; error?: string; testPayment?: boolean; attempt?: string };
 function analyticsItem(p: StoreItem, quantity: number): AnalyticsItem {
   return {item_id:String(p.id),item_name:p.name,item_category:p.cat,price:p.price,quantity};
 }
@@ -55,6 +55,7 @@ export default function Store() {
       paymentMethod: string;
       name: string;
       phone: string;
+      checkoutKey?: string;
     } | null>(null),
     [user, setUser] = useState<StoreUser | null>(null),
     [profile, setProfile] = useState(false),
@@ -205,6 +206,11 @@ export default function Store() {
       }),
       d = await r.json<CreateOrderResponse>();
     if (!r.ok) throw new Error(d.error || "Could not create order");
+    if (d.testPayment) {
+      if (!d.attempt) throw new Error(rtl ? 'تعذر فتح صفحة الدفع التجريبي' : 'Could not open the test payment');
+      window.location.assign('/payment/return?start=1&attempt='+encodeURIComponent(d.attempt));
+      return {redirecting:true as const};
+    }
     trackEvent('order_placed',{currency:'EGP',value:d.total,payment_type:d.paymentMethod,order_status:d.status,
       items:items.filter(p=>cart[p.id]>0).map(p=>analyticsItem(p,cart[p.id])),
     });
@@ -261,8 +267,9 @@ export default function Store() {
           checkout={(data) => {
             trackEvent('begin_checkout',{currency:'EGP',value:items.reduce((sum,p)=>sum+p.price*(cart[p.id]||0),0),items:items.filter(p=>cart[p.id]>0).map(p=>analyticsItem(p,cart[p.id]))});
             trackEvent('add_payment_info',{currency:'EGP',payment_type:data.paymentMethod,items:items.filter(p=>cart[p.id]>0).map(p=>analyticsItem(p,cart[p.id]))});
-            setDraft(data);
-            try{sessionStorage.setItem('neo-checkout-draft',JSON.stringify(data));}catch{}
+            const checkout = {...data, checkoutKey: crypto.randomUUID()};
+            setDraft(checkout);
+            try{sessionStorage.setItem('neo-checkout-draft',JSON.stringify(checkout));}catch{}
             setCartOpen(false);
             setAccount(!user);
             setOpen(true);

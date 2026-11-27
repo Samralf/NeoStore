@@ -39,6 +39,7 @@ export default function StoreCart({
   close: () => void;
   change: (id: number, q: number) => void;
   customer?: {
+    id?: number;
     name: string;
     phone?: string | null;
     governorate?: string | null;
@@ -96,7 +97,7 @@ export default function StoreCart({
         setPayment(firstReady?.id || "");
       })
       .finally(() => setLoading(false));
-  }, [customer?.governorate]);
+  }, [customer?.id,customer?.governorate]);
   const lines = products.filter((p) => cart[p.id] > 0),
     subtotal = useMemo(
       () => lines.reduce((s, p) => s + p.price * cart[p.id], 0),
@@ -269,8 +270,8 @@ export default function StoreCart({
                                     "امسح الكود وحوّل عبر إنستاباي",
                                   )
                                 : tr(
-                                    "Secure card payment by Paymob",
-                                    "دفع آمن بالكروت عبر Paymob",
+                                    "Try hosted checkout with Paymob test details. No money is charged.",
+                                    "جرّب الدفع ببيانات اختبار Paymob. لن يُخصم مبلغ حقيقي.",
                                   )}
                         </small>
                       </span>

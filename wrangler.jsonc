@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "PUBLIC_SITE_URL": "https://neocoffeestore.com",
+    "PAYMOB_TEST_CUSTOMER_ID": "5",
     "GA_MEASUREMENT_ID": "G-GKKJ5PNVZD",
     "TRANSACTIONAL_EMAIL_FROM": "orders@neocoffeestore.com"
   },

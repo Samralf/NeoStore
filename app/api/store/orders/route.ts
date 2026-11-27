@@ -3,6 +3,8 @@ import { customerId, verifiedPhone } from "../../../../lib/customer-session";
 import { setupOrders } from "../../../../lib/orders";
 import { shippingConfig, governorates } from "../../../../lib/shipping";
 import { paymentConfig } from "../../../../lib/payments";
+import { createPaymobAttempt, originAllowed, reply, shopTestConfig } from "../../../../lib/paymob";
+import { consumeRateLimit } from "../../../../lib/security";
 import {
   effectivePrice,
   setupSpecialPrice,
@@ -71,6 +73,7 @@ export async function POST(r: Request) {
       governorate?: string;
       address?: string;
       paymentMethod?: string;
+      checkoutKey?: string;
       items?: Line[];
     }>(),
     phone=customerRow?normalizePhone(b.phone||customerRow.phone||""):verified,
@@ -100,12 +103,13 @@ export async function POST(r: Request) {
     );
   const payments = await paymentConfig(),
     chosen = b.paymentMethod as "cash" | "instapay" | "paymob";
-  if (!chosen || !payments[chosen])
+  if (!["cash","instapay","paymob"].includes(chosen) || !payments[chosen])
     return Response.json(
       { error: "Selected payment method is not available" },
       { status: 400 },
     );
-  if (chosen === "paymob" && !payments.paymobConfigured)
+  const sandbox = chosen === "paymob" ? await shopTestConfig(customer) : null;
+  if (chosen === "paymob" && !sandbox)
     return Response.json(
       { error: "Paymob is not configured yet" },
       { status: 503 },
@@ -159,6 +163,21 @@ export async function POST(r: Request) {
       ? b.paymentMethod!
       : "cash",
     status = payment === "instapay" ? "awaiting_payment" : "new";
+  // Sandbox uses the same catalog and shipping totals, without reserving stock or creating a sale.
+  if (sandbox) {
+    if (!originAllowed(r)) return reply({error:"Invalid origin"},403);
+    if (typeof b.checkoutKey !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(b.checkoutKey))
+      return reply({error:"Reopen the cart to start a test payment"},400);
+    if (!(await consumeRateLimit("store-paymob-test",String(customer),12,900)).allowed)
+      return reply({error:"Too many test attempts. Try again in 15 minutes"},429);
+    const cents = Math.round(total * 100);
+    if (!Number.isSafeInteger(cents) || cents < 100) return reply({error:"Invalid payment total"},400);
+    const reference = `TEST-SHOP-${customer}-${b.checkoutKey}`;
+    const attempt = await createPaymobAttempt(sandbox,reference,cents,{
+      name:b.name.trim(),phone,email:recipient,address:b.address.trim(),city:gov[0],
+    });
+    return reply({testPayment:true,attempt});
+  }
   await env.DB.prepare(
     `CREATE TRIGGER IF NOT EXISTS prevent_invalid_product_reservation
      BEFORE UPDATE OF reserved_quantity,website_quantity ON products

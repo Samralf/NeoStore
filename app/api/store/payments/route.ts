@@ -1,6 +1,9 @@
 import { paymentConfig } from "../../../../lib/payments";
-export async function GET() {
+import { customerId } from "../../../../lib/customer-session";
+import { shopTestConfig } from "../../../../lib/paymob";
+export async function GET(request: Request) {
   const c = await paymentConfig();
+  const sandbox = c.paymob && !!await shopTestConfig(await customerId(request));
   return Response.json(
     {
       methods: [
@@ -19,12 +22,12 @@ export async function GET() {
         },
         c.paymob && {
           id: "paymob",
-          nameEn: "Bank cards — Paymob (test pending)",
-          nameAr: "بطاقات بنكية — Paymob (الاختبار قيد التجهيز)",
-          configured: c.paymobConfigured,
+          nameEn: sandbox ? "Paymob — test payment" : "Paymob",
+          nameAr: sandbox ? "Paymob — دفع تجريبي" : "Paymob",
+          configured: sandbox,
         },
       ].filter(Boolean),
     },
-    { headers: { "cache-control": "public,max-age=15" } },
+    { headers: { "cache-control": "private, no-store", "vary": "Cookie" } },
   );
 }

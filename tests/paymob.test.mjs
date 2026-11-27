@@ -88,6 +88,18 @@ test('test checks integration IDs separately and opens the first working method'
  await pay.savePaymobConfig(credentials);
 });
 const obj={amount_cents:10000,created_at:'2026-11-13T10:00:00',currency:'EGP',error_occured:false,has_parent_transaction:false,id:1001,integration_id:123,is_3d_secure:true,is_auth:false,is_capture:false,is_refunded:false,is_standalone_payment:true,is_voided:false,order:{id:765},owner:44,pending:false,source_data:{pan:'2346',sub_type:'MasterCard',type:'card'},success:true};
+test('tester status is private to the designated customer and excludes admin attempts',async()=>{
+ globalThis.testEnv.PAYMOB_TEST_CUSTOMER_ID='5';
+ const {customerCookie}=await import('../lib/customer-session.ts');
+ globalThis.fetch=async()=>Response.json({id:'shop',intention_order_id:769,client_secret:'test-client'});
+ const id=await pay.createPaymobAttempt(credentials,'TEST-SHOP-5-'+crypto.randomUUID(),10000,{name:'Test',phone:'01000000000',address:'Test',city:'Cairo'});
+ const read=async(customer,attemptId)=>status.GET(new Request('https://neo.example/api/paymob/status?attempt='+attemptId,{headers:{cookie:'neo_customer='+await customerCookie(customer)}}));
+ assert.equal((await read(6,id)).status,401);
+ assert.equal((await read(5,attempt)).status,404);
+ const result=await (await read(5,id)).json();
+ assert.equal(result.state,'ready');
+ assert.equal(new URL(result.checkoutUrl).origin,'https://accept.paymob.com');
+});
 function signed(o){const values=[o.amount_cents,o.created_at,o.currency,o.error_occured,o.has_parent_transaction,o.id,o.integration_id,o.is_3d_secure,o.is_auth,o.is_capture,o.is_refunded,o.is_standalone_payment,o.is_voided,o.order.id,o.owner,o.pending,o.source_data.pan,o.source_data.sub_type,o.source_data.type,o.success];return createHmac('sha512',credentials.hmacSecret).update(values.join('')).digest('hex');}
 const callback=(o,signature=signed(o))=>new Request('https://neo.example/api/paymob/webhook?hmac='+signature,{method:'POST',body:JSON.stringify({type:'TRANSACTION',obj:o})});
 test('invalid signature, mismatched amount/currency/integration cannot confirm payment',async()=>{
