@@ -1,10 +1,24 @@
 'use client';
 import {useEffect,useState} from 'react';
-type Status={publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;lastTest?:{created_at:string;state:string;integration_ids:string;http_status:number|null;reason:string|null}|null;webhookUrl:string;redirectUrl:string};
+type SecretField='apiKey'|'secretKey'|'hmacSecret';
+type Status={mode:'test'|'live';publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;savedAt:string|null;expectedMid:number;currency:string;lastTest?:{created_at:string;state:string;integration_ids:string;http_status:number|null;reason:string|null}|null;webhookUrl:string;redirectUrl:string};
 export default function PaymobSettings(){
  const [status,setStatus]=useState<Status|null>(null),[publicKey,setPublic]=useState(''),[ids,setIds]=useState(''),[apiKey,setApi]=useState(''),[secretKey,setSecret]=useState(''),[hmacSecret,setHmac]=useState(''),[password,setPassword]=useState(''),[testPassword,setTestPassword]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[testMessage,setTestMessage]=useState(''),[accountMessage,setAccountMessage]=useState('');
+ const [revealPassword,setRevealPassword]=useState(''),[revealed,setRevealed]=useState<{field:SecretField;value:string}|null>(null),[revealMessage,setRevealMessage]=useState(''),[revealing,setRevealing]=useState(false);
  async function load(){const r=await fetch('/api/paymob/config');const d=await r.json<Status&{error?:string}>();if(!r.ok)throw new Error(d.error||'تعذر تحميل الإعدادات');setStatus(d);setPublic(d.publicKey);setIds(d.integrationIds.join(', '));}
  useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
+ useEffect(()=>{if(!revealed)return;const timer=setTimeout(()=>setRevealed(null),30000);const hide=()=>{if(document.hidden)setRevealed(null);};document.addEventListener('visibilitychange',hide);return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',hide);};},[revealed]);
+ async function reveal(field:SecretField){
+  if(revealing||!revealPassword)return;
+  setRevealed(null);setRevealing(true);setRevealMessage('جاري التحقق…');
+  try{
+   const r=await fetch('/api/paymob/config',{method:'POST',headers:{'content-type':'application/json'},cache:'no-store',body:JSON.stringify({action:'reveal',field,password:revealPassword})});
+   const d=await r.json<{field?:SecretField;value?:string;error?:string}>();
+   if(!r.ok||d.field!==field||!d.value)throw new Error(d.error||'تعذر إظهار القيمة.');
+   setRevealed({field,value:d.value});setRevealMessage('القيمة ظاهرة لمدة 30 ثانية فقط.');
+  }catch(e){setRevealMessage(e instanceof Error?e.message:'تعذر إظهار القيمة.');}
+  finally{setRevealPassword('');setRevealing(false);}
+ }
  async function submit(action:'save'|'test'|'account'){
   if(busy)return;
   const notify=action==='save'?setMessage:action==='account'?setAccountMessage:setTestMessage;
@@ -19,13 +33,32 @@ export default function PaymobSettings(){
     if(!d.url?.startsWith('/payment/return?attempt='))throw new Error('لم يتم تجهيز رابط الاختبار. حاول مرة أخرى.');
     setTestPassword('');notify(`تم تجهيز اختبار Integration ID ${d.integrationId||''}، جاري فتح صفحة الدفع…`);window.location.assign(d.url);return;
    }
-   setPassword('');setApi('');setSecret('');setHmac('');await load();notify('تم حفظ مفاتيح الاختبار مشفّرة. افتح الاختبار من النموذج أدناه.');
+   setPassword('');setApi('');setSecret('');setHmac('');setRevealed(null);await load();notify('تم حفظ مفاتيح الاختبار مشفّرة. افتح الاختبار من النموذج أدناه.');
   }catch(e){notify(e instanceof Error&&e.name==='TimeoutError'?'الاتصال استغرق وقتًا طويلًا. حدّث الصفحة وتحقق من الاتصال قبل المحاولة مرة أخرى.':e instanceof Error?e.message:'تعذر الاتصال');}finally{setBusy(false);}
  }
  return <section className="card payment-settings" dir="rtl">
   <h2>ربط Paymob — وضع الاختبار</h2>
   <p>العميل ينتقل إلى صفحة Paymob للدفع. هذه المرحلة لا تخصم أموالًا حقيقية ولا تفعّل الدفع للعملاء.</p>
+  <p>التكامل يستخدم Paymob لاستقبال المدفوعات فقط. لا توجد في الموقع عمليات سحب أو تحويل أو استرداد عبر Paymob. صلاحيات حساب Paymob نفسه تُدار من لوحة Paymob.</p>
   <p>من Paymob: Settings ← API Keys. استخدم مفاتيح Test. اترك الحقول السرية فارغة للاحتفاظ بالقيم المحفوظة.</p>
+  {status&&<div style={{display:'grid',gap:12,maxWidth:760,margin:'20px 0'}}>
+   <h3>القيم المحفوظة حاليًا</h3>
+   <p>الوضع: <b>{status.mode.toUpperCase()}</b> · العملة: <b>{status.currency}</b> · MID المطلوب: <b dir="ltr">{status.expectedMid}</b></p>
+   <p>آخر حفظ: {status.savedAt?new Date(status.savedAt).toLocaleString('ar-EG'):'لا توجد إعدادات محفوظة'}</p>
+   <label>Public Key المحفوظ<input dir="ltr" readOnly value={status.publicKey}/></label>
+   <label>Integration IDs المحفوظة<input dir="ltr" readOnly value={status.integrationIds.join(', ')}/></label>
+   <p>حسب رسالة دعم Paymob: Card ID <b dir="ltr">4870529</b> · Wallet ID <b dir="ltr">6049320</b>. تأكد أن القيم المحفوظة تطابق الأرقام دي وأن Secret Key من نفس حساب MID.</p>
+   <label>Webhook URL<input dir="ltr" readOnly value={status.webhookUrl}/></label>
+   <label>Redirect URL<input dir="ltr" readOnly value={status.redirectUrl}/></label>
+   <p>API Key: {status.hasApiKey?'محفوظ':'غير محفوظ'} · Secret Key: {status.hasSecretKey?'محفوظ':'غير محفوظ'} · HMAC: {status.hasHmac?'محفوظ':'غير محفوظ'}</p>
+   <label>كلمة مرور النظام لإظهار قيمة سرية محفوظة<input type="password" autoComplete="current-password" value={revealPassword} onChange={e=>setRevealPassword(e.target.value)}/></label>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+    {([['apiKey','API Key',status.hasApiKey],['secretKey','Secret Key',status.hasSecretKey],['hmacSecret','HMAC',status.hasHmac]] as const).map(([field,label,available])=><button key={field} type="button" className="secondary" disabled={!available||!revealPassword||revealing} onClick={()=>void reveal(field)}>إظهار {label}</button>)}
+    {revealed&&<button type="button" className="secondary" onClick={()=>setRevealed(null)}>إخفاء القيمة</button>}
+   </div>
+   {revealed&&<label>{revealed.field==='hmacSecret'?'HMAC':revealed.field==='apiKey'?'API Key':'Secret Key'} — القيمة المحفوظة<input dir="ltr" readOnly value={revealed.value} onFocus={e=>e.currentTarget.select()}/></label>}
+   <small role="status" aria-live="polite">{revealMessage}</small>
+  </div>}
   <form onSubmit={e=>{e.preventDefault();void submit('save');}} style={{display:'grid',gap:16,maxWidth:760}}>
    <label>Public Key<input dir="ltr" value={publicKey} onChange={e=>setPublic(e.target.value)} autoComplete="off" required/></label>
    <label>API Key {status?.hasApiKey?'— محفوظ':''}<input type="password" value={apiKey} onChange={e=>setApi(e.target.value)} autoComplete="new-password" placeholder="اختياري للربط الحالي"/></label>
@@ -38,8 +71,6 @@ export default function PaymobSettings(){
   <p role="status" aria-live="polite">{message}</p>
   {status&&<div style={{marginTop:24,display:'grid',gap:12}}>
    <div className={status.lastTest?.state==='error'?'form-error':'form-success'} role="status" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{status.lastTest?`آخر اختبار بعد حفظ المفاتيح: ${status.lastTest.state} — ${status.lastTest.created_at}\nIntegration IDs: ${status.lastTest.integration_ids}${status.lastTest.http_status?`\nرد Paymob: ${status.lastTest.http_status} ${status.lastTest.reason||''}`:''}`:'لم يُجرَ اختبار بعد آخر حفظ للمفاتيح.'}</div>
-   <label>Webhook URL<input dir="ltr" readOnly value={status.webhookUrl}/></label>
-   <label>Redirect URL<input dir="ltr" readOnly value={status.redirectUrl}/></label>
    <h3>اختبار دفع 100 جنيه — دون خصم حقيقي</h3>
    <p>لا ينشئ طلب عميل ولا يحجز مخزونًا. أدخل بيانات الاختبار هنا. استخدم بيانات بطاقة الاختبار التي يوفرها Paymob فقط.</p>
    <form onSubmit={e=>{e.preventDefault();void submit('test');}} aria-busy={busy} style={{display:'grid',gap:16,maxWidth:760}}>

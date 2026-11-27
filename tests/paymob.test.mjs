@@ -46,6 +46,20 @@ test('account check returns Paymob merchant ID without exposing the API token',a
  assert.equal(response.status,200);
  const text=await response.text();assert.deepEqual(JSON.parse(text),{mid:1004698,expectedMid:1004698,match:true});assert.ok(!text.includes('provider-private-token'));
 });
+test('saved credentials can be revealed one at a time only after owner password',async()=>{
+ const body={action:'reveal',field:'secretKey',password};
+ assert.equal((await config.POST(request(body,''))).status,401);
+ assert.equal((await config.POST(request(body,cookie,'https://evil.example'))).status,403);
+ assert.equal((await config.POST(request({...body,password:'wrong'}))).status,403);
+ assert.equal((await config.POST(request({...body,field:'all'}))).status,400);
+ const response=await config.POST(request(body));
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ const result=await response.json();
+ assert.deepEqual(result,{field:'secretKey',value:credentials.secretKey});
+ assert.ok(!JSON.stringify(result).includes(credentials.apiKey));
+ assert.ok(!JSON.stringify(result).includes(credentials.hmacSecret));
+});
 test('test intention uses saved server-side amount and encrypted checkout, without customer orders',async()=>{
  let calls=0;
  globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,'https://accept.paymob.com/v1/intention/');const b=JSON.parse(options.body);assert.equal(b.amount,10000);assert.deepEqual(b.payment_methods,[123]);assert.equal(b.notification_url,'https://neo.example/api/paymob/webhook');return Response.json({id:'intention',intention_order_id:765,client_secret:'private-client-secret'});};

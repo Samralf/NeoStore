@@ -10,7 +10,7 @@ export async function GET(r:Request){
  const saved=await env.DB.prepare("SELECT updated_at FROM settings WHERE key='paymob_credentials'").first<{updated_at:string}>();
  const tested=saved?await env.DB.prepare("SELECT id FROM paymob_attempts WHERE mode='test' AND state='paid' AND created_at>=? LIMIT 1").bind(saved.updated_at).first():null;
  const lastTest=saved?await env.DB.prepare("SELECT a.created_at,a.state,a.integration_ids,d.http_status,d.reason FROM paymob_attempts a LEFT JOIN paymob_diagnostics d ON d.attempt_id=a.id WHERE a.mode='test' AND a.created_at>=? ORDER BY a.created_at DESC LIMIT 1").bind(saved.updated_at).first():null;
- return reply({mode:c?.mode||'test',publicKey:c?.publicKey||'',integrationIds:c?.integrationIds||[],hasApiKey:!!c?.apiKey,hasSecretKey:!!c?.secretKey,hasHmac:!!c?.hmacSecret,testVerified:!!tested,lastTest,webhookUrl:publicSiteUrl()+'/api/paymob/webhook',redirectUrl:publicSiteUrl()+'/payment/return'});
+ return reply({mode:c?.mode||'test',publicKey:c?.publicKey||'',integrationIds:c?.integrationIds||[],hasApiKey:!!c?.apiKey,hasSecretKey:!!c?.secretKey,hasHmac:!!c?.hmacSecret,testVerified:!!tested,lastTest,savedAt:saved?.updated_at||null,expectedMid:1004698,currency:'EGP',webhookUrl:publicSiteUrl()+'/api/paymob/webhook',redirectUrl:publicSiteUrl()+'/payment/return'});
 }
 export async function POST(r:Request){
  if(!originAllowed(r))return reply({error:'Invalid origin'},403);
@@ -23,6 +23,12 @@ export async function POST(r:Request){
  const hash=await currentPasswordHash();if(!hash||!await verifyPassword(b.password,hash))return reply({error:'كلمة مرور النظام غير صحيحة. استخدم كلمة مرور دخول Neo Coffee وليس Paymob.'},403);
  if(version!==await authVersion())return reply({error:'Sign in again'},401);
  const previous=await paymobConfig();
+ if(b.action==='reveal'){
+  const field=b.field;
+  if(field!=='apiKey'&&field!=='secretKey'&&field!=='hmacSecret')return reply({error:'Invalid credential field'},400);
+  if(!previous?.[field])return reply({error:'هذا المفتاح غير محفوظ.'},404);
+  return reply({field,value:previous[field]});
+ }
  if(b.action==='account'){
   if(!previous?.apiKey)return reply({error:'احفظ API Key من حساب Paymob المطلوب أولًا.'},409);
   try{
