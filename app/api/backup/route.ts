@@ -32,10 +32,14 @@ export async function GET(request: Request) {
     ).all<{ name: string }>(),
     names = new Set(existing.results.map((row) => row.name)),
     data: Record<string, unknown[]> = {};
-  for (const table of tables)
-    data[table] = names.has(table)
-      ? (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results
-      : [];
+  for (const table of tables) {
+    // Queued SMS bodies contain usable verification codes. Export delivery
+    // metadata only, keeping the existing shape for backup readers.
+    const sql = table === "sms_outbox"
+      ? "SELECT id,phone,'' AS message,status,attempts,created_at,claimed_at,sent_at,NULL AS error FROM sms_outbox"
+      : `SELECT * FROM ${table}`;
+    data[table] = names.has(table) ? (await env.DB.prepare(sql).all()).results : [];
+  }
   data.settings = names.has("settings")
     ? (
         await env.DB.prepare(

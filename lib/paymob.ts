@@ -47,6 +47,18 @@ export async function canAccessPayment(r:Request,order:{customer_id:number|null;
  const k=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);return equal(sig,hex(new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode(`paymob:${number}.${expires}`)))));
 }
 type Billing={name:string;phone:string;email?:string|null;address:string;city:string};
+// Provider validation bodies may echo submitted values. Only store or display
+// fixed descriptions; apply the same policy when reading older diagnostics.
+export function paymobReason(status:number|null, detail:unknown):string {
+ if(status===404 && typeof detail==='string' && /integration id/i.test(detail))
+  return 'Integration ID unavailable for the supplied credentials and mode';
+ if(status===401 || status===403)return 'Paymob rejected the credentials or their permissions';
+ if(status===400 && typeof detail==='string' && /payment_methods|invalid integration ids/i.test(detail))
+  return 'payment_methods: Invalid integration IDs';
+ if(status===429)return 'Paymob rate limit reached';
+ if(status===null)return detail==='Paymob connection timed out'?detail:'Paymob connection or response failed';
+ return 'Paymob rejected Create Intention';
+}
 export async function createPaymobAttempt(config:PaymobConfig,reference:string,amountCents:number,billing:Billing,orderId:number|null=null){
  await setupPaymob();const origin=publicSiteUrl();if(!origin?.startsWith('https://'))throw new Error('Public HTTPS origin is required');
  if(!Number.isSafeInteger(amountCents)||amountCents<100)throw new Error('Invalid payment amount');
@@ -64,12 +76,10 @@ export async function createPaymobAttempt(config:PaymobConfig,reference:string,a
  }
  try{
   const names=billing.name.trim().split(/\s+/);
-  const response=await fetch(base+'/v1/intention/',{method:'POST',headers:{Authorization:`Token ${config.secretKey}`,'content-type':'application/json'},signal:AbortSignal.timeout(20000),body:JSON.stringify({amount:amountCents,currency:'EGP',payment_methods:config.integrationIds,special_reference:reference,expiration:3600,billing_data:{first_name:names[0]||'Customer',last_name:names.slice(1).join(' ')||'Customer',phone_number:billing.phone,email:billing.email||'NA',street:billing.address,city:billing.city,state:billing.city,country:'EGY',building:'NA',floor:'NA',apartment:'NA',postal_code:'NA'},notification_url:origin+'/api/paymob/webhook',redirection_url:origin+'/payment/return?attempt='+id})});
+  const response=await fetch(base+'/v1/intention/',{method:'POST',redirect:'error',headers:{Authorization:`Token ${config.secretKey}`,'content-type':'application/json'},signal:AbortSignal.timeout(20000),body:JSON.stringify({amount:amountCents,currency:'EGP',payment_methods:config.integrationIds,special_reference:reference,expiration:3600,billing_data:{first_name:names[0]||'Customer',last_name:names.slice(1).join(' ')||'Customer',phone_number:billing.phone,email:billing.email||'NA',street:billing.address,city:billing.city,state:billing.city,country:'EGY',building:'NA',floor:'NA',apartment:'NA',postal_code:'NA'},notification_url:origin+'/api/paymob/webhook',redirection_url:origin+'/payment/return?attempt='+id})});
   if(!response.ok){
    const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
-   // Keep only short validation text; never persist provider payloads, credentials or billing data.
-   const values=[payload?.detail,payload?.message,payload?.error,payload?.errors].flatMap(value=>typeof value==='string'?[value]:value&&typeof value==='object'?Object.entries(value).map(([field,detail])=>`${field}: ${typeof detail==='string'?detail:Array.isArray(detail)?detail.filter(v=>typeof v==='string').join(', '):''}`):[]);
-   const reason=values.join('; ').replace(/(?:egy_)?(?:sk|pk)_(?:test|live)_\S+/gi,'[redacted]').replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[email]').replace(/\b\d{10,}\b/g,'[number]').slice(0,350)||'Paymob rejected Create Intention';
+   const reason=paymobReason(response.status,JSON.stringify(payload));
    await env.DB.prepare('INSERT OR REPLACE INTO paymob_diagnostics(attempt_id,http_status,reason,created_at) VALUES(?,?,?,?)').bind(id,response.status,reason,new Date().toISOString()).run();
    throw new Error('Provider rejected intention');
   }

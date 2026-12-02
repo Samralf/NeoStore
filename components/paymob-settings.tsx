@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 type SecretField='apiKey'|'secretKey'|'hmacSecret';
 type Status={mode:'test'|'live';publicKey:string;integrationIds:number[];hasApiKey:boolean;hasSecretKey:boolean;hasHmac:boolean;testVerified:boolean;savedAt:string|null;expectedMid:number;currency:string;lastTest?:{created_at:string;state:string;integration_ids:string;http_status:number|null;reason:string|null}|null;webhookUrl:string;redirectUrl:string};
 export default function PaymobSettings(){
+ const [testMethods,setTestMethods]=useState('cart');
  const [status,setStatus]=useState<Status|null>(null),[publicKey,setPublic]=useState(''),[ids,setIds]=useState(''),[apiKey,setApi]=useState(''),[secretKey,setSecret]=useState(''),[hmacSecret,setHmac]=useState(''),[password,setPassword]=useState(''),[testPassword,setTestPassword]=useState(''),[phone,setPhone]=useState(''),[email,setEmail]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[testMessage,setTestMessage]=useState(''),[accountMessage,setAccountMessage]=useState('');
  const [revealPassword,setRevealPassword]=useState(''),[revealed,setRevealed]=useState<{field:SecretField;value:string}|null>(null),[revealMessage,setRevealMessage]=useState(''),[revealing,setRevealing]=useState(false);
  async function load(){const r=await fetch('/api/paymob/config');const d=await r.json<Status&{error?:string}>();if(!r.ok)throw new Error(d.error||'تعذر تحميل الإعدادات');setStatus(d);setPublic(d.publicKey);setIds(d.integrationIds.join(', '));}
@@ -25,15 +26,19 @@ export default function PaymobSettings(){
   if(action==='test'&&(!status?.hasSecretKey||!status?.hasHmac)){notify('احفظ Secret Key وHMAC في الإعدادات أولًا.');return;}
   setBusy(true);notify(action==='test'?'جاري الاتصال بـ Paymob وتجهيز صفحة الدفع…':action==='account'?'جاري فحص رقم حساب Paymob…':'جاري حفظ الإعدادات…');
   try{
-   const r=await fetch('/api/paymob/config',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(35000),body:JSON.stringify({action,mode:'test',publicKey,apiKey,secretKey,hmacSecret,integrationIds:ids.split(/[,\s]+/).filter(Boolean).map(Number),password:action==='save'?password:testPassword,phone:phone.trim(),email:email.trim()})});
-   const d=await r.json<{error?:string;url?:string;integrationId?:number;mid?:number;expectedMid?:number;match?:boolean;diagnostics?:{integrationId:number;httpStatus:number|null;reason:string}[]}>();
-   if(!r.ok)throw new Error([d.error||'تعذر تنفيذ الطلب. حاول مرة أخرى.',...(d.diagnostics||[]).map(item=>`ID ${item.integrationId}: ${item.httpStatus||'اتصال'} — ${item.reason}`)].join('\n'));
+   let payload;
+   if(action==='save') payload={action,password,mode:'test',publicKey,apiKey,secretKey,hmacSecret,integrationIds:ids.split(/[,\s]+/).filter(Boolean).map(Number)};
+   else if(action==='test') payload={action,password:testPassword,methods:testMethods==='cart'?'cart':Number(testMethods),phone:phone.trim(),email:email.trim()};
+   else payload={action,password:testPassword};
+   const r=await fetch('/api/paymob/config',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(35000),body:JSON.stringify(payload)});
+   const d=await r.json<{error?:string;url?:string;mid?:number;expectedMid?:number;match?:boolean;diagnostics?:{integrationIds:number[];httpStatus:number|null;reason:string}[]}>();
+   if(!r.ok)throw new Error([d.error||'تعذر تنفيذ الطلب. حاول مرة أخرى.',...(d.diagnostics||[]).map(item=>`ID ${item.integrationIds.join(', ')}: ${item.httpStatus||'اتصال'} — ${item.reason}`)].join('\n'));
    if(action==='account'){notify(d.match?`API Key يخص MID ${d.mid} — مطابق للحساب المطلوب.`:`API Key يخص MID ${d.mid} وليس ${d.expectedMid}. انسخ مفاتيح Test من حساب MID ${d.expectedMid} واحفظها.`);return;}
    if(action==='test'){
     if(!d.url?.startsWith('/payment/return?attempt='))throw new Error('لم يتم تجهيز رابط الاختبار. حاول مرة أخرى.');
-    setTestPassword('');notify(`تم تجهيز اختبار Integration ID ${d.integrationId||''}، جاري فتح صفحة الدفع…`);window.location.assign(d.url);return;
+    setTestPassword('');notify('جاري فتح صفحة الدفع التجريبي…');window.location.assign(d.url);return;
    }
-   setPassword('');setApi('');setSecret('');setHmac('');setRevealed(null);await load();notify('تم حفظ مفاتيح الاختبار مشفّرة. افتح الاختبار من النموذج أدناه.');
+   setPassword('');setApi('');setSecret('');setHmac('');setRevealed(null);setTestMethods('cart');setAccountMessage('');setTestMessage('');await load();notify('تم حفظ مفاتيح الاختبار مشفّرة. افتح الاختبار من النموذج أدناه.');
   }catch(e){notify(e instanceof Error&&e.name==='TimeoutError'?'الاتصال استغرق وقتًا طويلًا. حدّث الصفحة وتحقق من الاتصال قبل المحاولة مرة أخرى.':e instanceof Error?e.message:'تعذر الاتصال');}finally{setBusy(false);}
  }
  return <section className="card payment-settings" dir="rtl">
@@ -74,6 +79,10 @@ export default function PaymobSettings(){
    <h3>اختبار دفع 100 جنيه — دون خصم حقيقي</h3>
    <p>لا ينشئ طلب عميل ولا يحجز مخزونًا. أدخل بيانات الاختبار هنا. استخدم بيانات بطاقة الاختبار التي يوفرها Paymob فقط.</p>
    <form onSubmit={e=>{e.preventDefault();void submit('test');}} aria-busy={busy} style={{display:'grid',gap:16,maxWidth:760}}>
+    <label>طرق الدفع للاختبار<select value={testMethods} onChange={e=>setTestMethods(e.target.value)}>
+     <option value="cart">نفس طرق الدفع المرسلة من السلة</option>
+     {status.integrationIds.map(id=><option key={id} value={id}>اختبار منفصل — {id}</option>)}
+    </select></label>
     <label>موبايل الاختبار<input dir="ltr" type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} required placeholder="01012345678"/></label>
     <label>إيميل الاختبار<input dir="ltr" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
     <label>كلمة مرور نظام Neo Coffee لفتح الاختبار<input type="password" autoComplete="current-password" value={testPassword} onChange={e=>setTestPassword(e.target.value)} required aria-describedby="paymob-test-password-help"/></label>
@@ -84,7 +93,7 @@ export default function PaymobSettings(){
     <p role="status" aria-live="polite" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{accountMessage}</p>
     <p role="status" aria-live="polite" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{testMessage}</p>
    </form>
-   <p>{status.testVerified?'تم استلام تأكيد دفع تجريبي صحيح.':'لم يتم تأكيد دفع تجريبي حتى الآن.'}</p>
+   <p>{status.testVerified?'أكّد Paymob دفعة تجريبية بطرق الدفع المرسلة من السلة.':'لم يؤكّد Paymob دفعة تجريبية بإعدادات السلة الحالية.'}</p>
   </div>}
  </section>;
 }

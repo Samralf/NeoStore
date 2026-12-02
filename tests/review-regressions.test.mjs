@@ -56,8 +56,35 @@ const purchases = await import('../app/api/purchases/route.ts');
 const sales = await import('../app/api/sales/route.ts');
 const receipts = await import('../app/api/store/orders/receipt/route.ts');
 const {customerCookie,verifiedPhoneCookie} = await import('../lib/customer-session.ts');
+test('business backups retain SMS delivery records and omit verification content',async()=>{
+  const {setupSmsGateway}=await import('../lib/sms-gateway.ts');
+  const backup=await import('../app/api/backup/route.ts');
+  await setupSmsGateway();
+  sqlite.exec("INSERT INTO sms_outbox(phone,message,status,error,created_at) VALUES('01000000000','fixture-one-time-code','queued','example provider text','now')");
+  const response=await backup.GET(new Request('https://local/api/backup'));
+  const rows=(await response.json()).data.sms_outbox;
+  assert.ok(rows.some(row=>row.phone==='01000000000'&&row.status==='queued'));
+  assert.ok(rows.every(row=>row.message===''&&row.error===null));
+});
 const {cartQuantity,reconcileCart} = await import('../lib/store-cart.ts');
 const request=(method,body)=>new Request('https://local/api/test',{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+test('payment settings keep a usable public method while Paymob is in test mode', async () => {
+  const {paymentConfig,savePaymentConfig} = await import('../lib/payments.ts');
+  const {PATCH} = await import('../app/api/payments/route.ts');
+  const initial = await paymentConfig();
+  try {
+    await savePaymentConfig({...initial,cash:true,instapayImage:null});
+    const save = values => PATCH(request('PATCH',values));
+    assert.equal((await save({paymob:true})).status,400);
+    assert.equal((await save({paymob:true,instapay:true})).status,400);
+    assert.equal((await paymentConfig()).cash,true);
+    await savePaymentConfig({...initial,instapayImage:'/api/store/image?key=payments/test.png'});
+    assert.equal((await save({paymob:true,instapay:true})).status,200);
+    assert.equal((await paymentConfig()).cash,false);
+  } finally {
+    await savePaymentConfig(initial);
+  }
+});
 function seedOrder(id,status='shipped',customer=null) {
   sqlite.prepare(`INSERT INTO orders(id,order_number,customer_id,verified_phone,delivery_address,payment_method,status,subtotal,total,created_at,updated_at,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,'website')`)
     .run(id,`NC-${id}`,customer,'01000000000','Cairo','instapay',status,200,200,'now','now');

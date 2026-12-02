@@ -120,3 +120,40 @@ test('callback transaction rolls back on failure; duplicate and late failure do 
  assert.equal((await webhook.POST(callback({...obj,is_refunded:true}))).status,200);
  assert.equal(db.prepare('SELECT state FROM paymob_attempts WHERE id=?').get(attempt).state,'review');
 });
+
+test('cart verification requires a signed success for the full saved method list', async () => {
+ const card = 4870529, wallet = 6049320;
+ const methods = [card, wallet];
+ await pay.savePaymobConfig({...credentials, integrationIds: methods});
+ db.prepare("DELETE FROM security_rate_limits WHERE scope='paymob-settings' AND identity='owner'").run();
+ const run = selected => config.POST(request({action:'test',password,phone:'01012345678',email:'test@example.com',methods:selected}));
+ const settings = async () => (await config.GET(new Request('https://neo.example/api/paymob/config',{headers:{cookie}}))).json();
+ const sent = [];
+ let providerOrder = 800;
+ globalThis.fetch = async (_url, options) => {
+  assert.equal(options.redirect,'error');
+  sent.push(JSON.parse(options.body).payment_methods);
+  if (sent.length === 1) return Response.json({detail:'Integration ID not found: private-canary'},{status:404});
+  return Response.json({id:'intention-'+(++providerOrder),intention_order_id:providerOrder,client_secret:'test-client-secret'});
+ };
+ assert.equal((await run(999)).status,400);
+ const rejection = await run('cart');
+ assert.equal(rejection.status,422);
+ const failed = await rejection.json();
+ assert.deepEqual(sent,[methods]);
+ assert.deepEqual(failed.diagnostics[0].integrationIds,methods);
+ assert.equal(failed.diagnostics[0].httpStatus,404);
+ assert.ok(!JSON.stringify(failed).includes('private-canary'));
+ assert.ok(!db.prepare("SELECT 1 FROM paymob_diagnostics WHERE reason LIKE '%private-canary%'").get());
+ assert.equal((await run(card)).status,200);
+ const confirm = integration_id => webhook.POST(callback({...obj,id:providerOrder+1000,integration_id,order:{id:providerOrder}}));
+ assert.equal((await confirm(card)).status,200);
+ assert.equal((await settings()).testVerified,false);
+ assert.equal((await run('cart')).status,200);
+ assert.deepEqual(sent,[methods,[card],methods]);
+ assert.equal((await settings()).testVerified,false);
+ assert.equal((await confirm(wallet)).status,200);
+ assert.equal((await confirm(wallet)).status,200);
+ assert.equal((await settings()).testVerified,true);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM orders').get().n,0);
+});
