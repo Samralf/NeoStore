@@ -59,8 +59,16 @@ export async function GET(request: Request) {
   if (!(await isAuthenticated(request)))
     return Response.json({ error: "غير مصرح" }, { status: 401 });
   await setupProducts();
+  const id = new URL(request.url).searchParams.get("id");
+  if (id !== null && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
+    return Response.json({error:"رقم الصنف غير صحيح"}, {status:400});
+  const select = "SELECT p.*, (SELECT MIN(expiry_date) FROM inventory_batches b WHERE b.product_id=p.id AND b.remaining_quantity>0) nearest_expiry FROM products p WHERE archived=0";
+  if (id !== null) {
+    const product = await env.DB.prepare(select + " AND p.id=?").bind(Number(id)).first();
+    return Response.json(product || {error:"الصنف غير موجود أو مؤرشف"}, {status:product ? 200 : 404, headers:{"cache-control":"private, no-store"}});
+  }
   const rows = await env.DB.prepare(
-    `SELECT p.*, (SELECT MIN(expiry_date) FROM inventory_batches b WHERE b.product_id=p.id AND b.remaining_quantity>0) nearest_expiry FROM products p WHERE archived=0 ORDER BY id DESC`,
+    select + " ORDER BY p.id DESC",
   ).all();
   return Response.json(rows.results);
 }

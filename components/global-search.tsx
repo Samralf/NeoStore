@@ -22,7 +22,12 @@ export default function GlobalSearch({ openResult }: { openResult: (result: Sear
   return <div className="global-search">
     <label className="search">⌕ <input value={query} onChange={(event) => search(event.target.value)} placeholder="ابحث عن صنف أو طلب أو عميل..." /></label>
     {query.trim().length >= 2 && <div className="global-search-results">
-      {loading ? <div>جاري البحث...</div> : results.length ? results.map((result) => <button key={`${result.type}-${result.id}`} onClick={() => { openResult(result); setQuery(""); setResults([]); }}><i>{labels[result.type]}</i><span><b>{result.title}</b><small>{result.detail}</small></span><em>فتح ←</em></button>) : <div>لا توجد نتائج مطابقة.</div>}
+      {loading ? <div>جاري البحث...</div> : results.length ? results.map((result) => {
+        const content = <><i>{labels[result.type]}</i><span><b>{result.title}</b><small>{result.detail}</small></span><em>فتح ←</em></>;
+        return result.type === "product"
+          ? <a className="inventory-link" key={result.type+result.id} href={"/store/products/"+result.id}>{content}</a>
+          : <button key={result.type+result.id} onClick={() => { openResult(result); setQuery(""); setResults([]); }}>{content}</button>;
+      }) : <div>لا توجد نتائج مطابقة.</div>}
     </div>}
   </div>;
 }

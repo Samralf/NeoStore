@@ -62,3 +62,26 @@ test('audit failure does not report an already committed import as failed',async
  assert.equal(response.status,200);assert.equal((await response.json()).ok,true);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM products WHERE code='P5'").get().n,1);
 });
+
+test('admin detail loads one product and preserves the two storefront switches independently',async()=>{
+ const products = await import('../app/api/products/route.ts');
+ const endpoint = 'https://neo.example/api/products';
+ const headers = {cookie, origin:'https://neo.example', 'content-type':'application/json'};
+ const details = id => products.GET(new Request(endpoint+'?id='+id,{headers}));
+ const body = {code:'SWITCH-1',nameAr:'صنف اختبار',stockQuantity:2,websiteQuantity:2,visibleOnWebsite:true,showWhenOutOfStock:false};
+ const created = await products.POST(new Request(endpoint,{method:'POST',headers,body:JSON.stringify(body)}));
+ assert.equal(created.status,201);
+ const {id} = await created.json();
+ assert.equal((await products.GET(new Request(endpoint+'?id='+id))).status,401);
+ for(const [visible,notify] of [[true,false],[false,true],[true,true],[false,false]]){
+  const updated = await products.PATCH(new Request(endpoint,{method:'PATCH',headers,body:JSON.stringify({...body,id,visibleOnWebsite:visible,showWhenOutOfStock:notify})}));
+  assert.equal(updated.status,200);
+  const row = await (await details(id)).json();
+  assert.equal(row.id,id);
+  assert.equal(row.visible_on_website,Number(visible));
+  assert.equal(row.show_when_out_of_stock,Number(notify));
+ }
+ assert.equal((await details('abc')).status,400);
+ await products.DELETE(new Request(endpoint+'?id='+id,{method:'DELETE',headers}));
+ assert.equal((await details(id)).status,404);
+});

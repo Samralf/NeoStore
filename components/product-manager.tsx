@@ -45,12 +45,11 @@ const empty = {
   batchNumber: "",
 };
 
-export default function ProductManager({ initialId }: { initialId?: number }) {
+export default function ProductManager({productId, settings}: {productId?: number; settings: boolean}) {
   const [rows, setRows] = useState<Product[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const [selected, setSelected] = useState<Product | null>(null),
-    [editing, setEditing] = useState<Product | null>(null),
+  const [editing, setEditing] = useState<Product | null>(null),
     [adding, setAdding] = useState(false);
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState<"all" | "available" | "low" | "expiry">(
@@ -58,29 +57,27 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
     );
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await fetch("/api/products");
-    if (r.status === 401) {
-      location.reload();
-      return;
+    setError("");
+    try {
+      const response = await fetch(productId ? `/api/products?id=${productId}` : "/api/products", {cache:"no-store"});
+      if (response.status === 401) { location.reload(); return; }
+      if (!response.ok) {
+        const body = await response.json<{error?: string}>();
+        throw new Error(body.error || "تعذر تحميل الأصناف");
+      }
+      setRows(productId ? [await response.json<Product>()] : await response.json<Product[]>());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر تحميل الأصناف");
+    } finally {
+      setLoading(false);
     }
-    const data = await r.json<Product[] & { error?: string }>();
-    if (r.ok) setRows(data);
-    else setError(data.error || "تعذر تحميل الأصناف");
-    setLoading(false);
-  }, []);
+  }, [productId]);
   useEffect(() => {
+    if (settings) return;
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
-  }, [load]);
-  useEffect(() => {
-    if (initialId && rows.length) {
-      const product = rows.find((row) => row.id === initialId);
-      if (product) {
-        const timer = setTimeout(() => setSelected(product), 0);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [initialId, rows]);
+  }, [load, settings]);
+  const selected = productId ? rows.find(row => row.id === productId) : null;
   const shown = useMemo(
     () =>
       rows.filter((p) => {
@@ -137,7 +134,6 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
     }
     setAdding(false);
     setEditing(null);
-    setSelected(null);
     await load();
   }
   async function archive(item: Product) {
@@ -149,18 +145,23 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
       return;
     const r = await fetch(`/api/products?id=${item.id}`, { method: "DELETE" });
     if (r.ok) {
-      setSelected(null);
-      await load();
+      window.location.assign("/store/products");
+    } else {
+      setError("تعذرت أرشفة الصنف");
     }
   }
   return (
     <section className="page card">
-      <CategoryManager />
-      <ProductBulkImport onDone={load} />
+      <nav className="inventory-tabs" aria-label="إدارة الأصناف">
+        <a href="/store/products" aria-current={!settings ? "page" : undefined}>الأصناف</a>
+        <a href="/store/products?tab=settings" aria-current={settings ? "page" : undefined}>إعدادات الأصناف</a>
+      </nav>
+      {error && !(adding || editing) && <div className="form-error" role="alert">{error}</div>}
+      {settings && <><CategoryManager /><ProductBulkImport /></>}
+      {!settings && !productId && <>
       <div className="toolbar">
         <div>
-          <h2>الأصناف والمخزون</h2>
-          <p>المخزون الفعلي والكمية المعروضة على الموقع وتواريخ الصلاحية</p>
+          <h2>الأصناف ({rows.length})</h2>
         </div>
         <label className="barcode-search">
           ▥
@@ -169,7 +170,7 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && shown.length === 1)
-                setSelected(shown[0]);
+                window.location.assign(`/store/products/${shown[0].id}`);
             }}
             placeholder="امسح الباركود أو اكتب الكود..."
             autoFocus
@@ -205,7 +206,6 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
           قريب الصلاحية
         </button>
       </div>
-      {error && <div className="form-error">{error}</div>}
       <div className="ptable">
         <div className="prow th">
           <span>الصنف</span>
@@ -224,7 +224,7 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
           <div className="loading-row">لا يوجد صنف مطابق للبحث أو الفلتر.</div>
         ) : (
           shown.map((p) => (
-            <button className="prow" key={p.id} onClick={() => setSelected(p)}>
+            <a className="prow inventory-link" key={p.id} href={`/store/products/${p.id}`}>
               <span className="prod">
                 ☕{" "}
                 <i>
@@ -257,16 +257,14 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
               >
                 {status(p)}
               </em>
-            </button>
+            </a>
           ))
         )}
       </div>
+      </>}
+      {productId && loading && <p role="status">جاري تحميل الصنف…</p>}
       {selected && (
-        <aside className="drawer product-detail">
-          <button className="close" onClick={() => setSelected(null)}>
-            ×
-          </button>
-          <small>تفاصيل الصنف</small>
+        <article className="product-detail inventory-detail">
           <h2>{selected.name_ar}</h2>
           <p>
             {selected.variant} • {selected.code}
@@ -316,14 +314,16 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
               حذف
             </button>
           </div>
-        </aside>
+        </article>
       )}
       {(adding || editing) && (
         <ProductForm
           item={editing}
+          error={error}
           close={() => {
             setAdding(false);
             setEditing(null);
+            setError("");
           }}
           save={save}
         />
@@ -334,10 +334,12 @@ export default function ProductManager({ initialId }: { initialId?: number }) {
 
 function ProductForm({
   item,
+  error,
   close,
   save,
 }: {
   item: Product | null;
+  error: string;
   close: () => void;
   save: (e: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -375,7 +377,6 @@ function ProductForm({
       <form className="product-form" onSubmit={save}>
         <div className="form-head">
           <div>
-            <small>{item ? "تعديل بيانات" : "إضافة إلى المخزون"}</small>
             <h2>{item ? item.name_ar : "صنف جديد"}</h2>
           </div>
           <button type="button" onClick={close}>
@@ -506,19 +507,19 @@ function ProductForm({
               </label>
             </>
           )}
-          <label className="check wide">
-            <input
-              name="visibleOnWebsite"
-              type="checkbox"
-              defaultChecked={values.visibleOnWebsite}
-            />{" "}
-            إظهار الصنف على الموقع عندما يكون متوفرًا في المخزون
-          </label>
-          <label className="check wide">
-            <input name="showWhenOutOfStock" type="checkbox" defaultChecked={values.showWhenOutOfStock} />{" "}
-            عرض الصنف عند نفاد المخزون مع زر «بلغني لما يتوفر» (مستقل عن الخيار السابق)
-          </label>
         </div>
+        <fieldset className="inventory-switches">
+          <legend>العرض على الموقع</legend>
+          <label>
+            <span>عرض الصنف عند توفره</span>
+            <input type="checkbox" role="switch" name="visibleOnWebsite" defaultChecked={values.visibleOnWebsite} />
+          </label>
+          <label>
+            <span>عرض «بلغني عند التوفر» عند نفاده</span>
+            <input type="checkbox" role="switch" name="showWhenOutOfStock" defaultChecked={values.showWhenOutOfStock} />
+          </label>
+        </fieldset>
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="form-actions">
           <button className="primary" type="submit">
             حفظ الصنف

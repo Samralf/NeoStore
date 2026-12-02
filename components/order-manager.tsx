@@ -166,7 +166,6 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
       <div className="toolbar">
         <div>
           <h2>الطلبات</h2>
-          <p>تابع التنفيذ والتحصيل، وارجع لبيانات العميل المحفوظة مع كل طلب.</p>
         </div>
         <label className="table-search">
           ⌕{" "}

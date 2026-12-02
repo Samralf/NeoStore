@@ -35,7 +35,6 @@ export default function ReportManager() {
       <div className="intro">
         <div>
           <h2>التقارير المبسطة</h2>
-          <p>المبيعات والتكلفة والربح بدون قيود محاسبية معقدة.</p>
         </div>
         <div className="switcher">
           {[

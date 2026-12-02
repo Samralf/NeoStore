@@ -116,7 +116,6 @@ export default function PurchaseManager() {
       <div className="toolbar">
         <div>
           <h2>المشتريات والموردون</h2>
-          <p>تسجيل ما اشتريته ومن أي مورد وتحديث المخزون</p>
         </div>
         <div>
           <button className="secondary" onClick={() => setMode("supplier")}>
@@ -137,7 +136,7 @@ export default function PurchaseManager() {
         </b>
       </div>
       <section className="supplier-list">
-        <div className="head"><div><h3>الموردون</h3><p>إجمالي التعامل وفواتير كل مورد</p></div></div>
+        <div className="head"><div><h3>الموردون</h3></div></div>
         <div className="supplier-cards">
           {data.suppliers.length ? data.suppliers.map((supplier) => (
             <button key={supplier.id} onClick={() => openSupplier(supplier.id)}>

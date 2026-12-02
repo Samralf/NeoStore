@@ -44,13 +44,34 @@ const orders = [
   ["#NC-1045", "نور حسين", "الدقهلية", "410 ج.م", "تم التسليم"],
 ];
 
-export default function Home() {
-  const [view, setView] = useState<View>("الرئيسية");
+export default function Home({productPage, productId, initialView, initialRecord}: {
+  productPage?: "list" | "settings" | "detail";
+  productId?: number;
+  initialView?: string;
+  initialRecord?: number;
+}) {
+  const firstView = productPage ? "الأصناف والمخزون" : menu.find(item => item.label === initialView)?.label || "الرئيسية";
+  const [view, setView] = useState<View>(firstView);
+  function navigate(next: View, record?: number) {
+    if (next === "الأصناف والمخزون") {
+      window.location.assign("/store/products");
+      return;
+    }
+    if (productPage) {
+      const params = new URLSearchParams({view:next});
+      if (record) params.set("record", String(record));
+      window.location.assign("/store?" + params);
+      return;
+    }
+    setView(next);
+  }
   const [liveCounts, setLiveCounts] = useState({ newOrders: 0, alerts: 0 });
   const [focus, setFocus] = useState<{
     type: SearchResult["type"];
     id: number;
-  } | null>(null);
+  } | null>(initialRecord && Number.isSafeInteger(initialRecord) && initialRecord > 0 &&
+    (firstView === "الطلبات" || firstView === "العملاء")
+    ? {type:firstView === "الطلبات" ? "order" : "customer", id:initialRecord} : null);
   useEffect(() => {
     fetch("/api/dashboard")
       .then((response) => (response.ok ? response.json<DashboardCountResponse>() : null))
@@ -87,7 +108,7 @@ export default function Home() {
                 key={item.label}
                 className={view === item.label ? "active" : ""}
                 onClick={() => {
-                  setView(item.label);
+                  navigate(item.label);
                   setFocus(null);
                 }}
               >
@@ -112,12 +133,12 @@ export default function Home() {
             <GlobalSearch
               openResult={(result) => {
                 setFocus({ type: result.type, id: result.id });
-                setView(
+                navigate(
                   result.type === "product"
                     ? menu[3].label
                     : result.type === "order"
                       ? menu[2].label
-                      : menu[4].label,
+                      : menu[4].label, result.id,
                 );
               }}
             />
@@ -126,12 +147,12 @@ export default function Home() {
               title="تنبيهات المخزون"
               onClick={() => {
                 setFocus(null);
-                setView(menu[3].label);
+                navigate(menu[3].label);
               }}
             >
               ♢{liveCounts.alerts > 0 && <b>{liveCounts.alerts}</b>}
             </button>
-            <button className="user" onClick={() => setView("الإعدادات")}>
+            <button className="user" onClick={() => navigate("الإعدادات")}>
               <i>م</i>
               <span>
                 <b>مالك المتجر</b>
@@ -139,24 +160,19 @@ export default function Home() {
               </span>
             </button>
           </header>
-          <div className="tabs">
-            <button aria-current="page">⌂ {view}</button>
-          </div>
           <div className="content">
             {view === "الرئيسية" && (
               <DashboardManager
-                go={setView}
+                go={navigate}
                 openRecord={(type, id) => {
                   setFocus({ type, id });
-                  setView(type === "product" ? menu[3].label : menu[2].label);
+                  navigate(type === "product" ? menu[3].label : menu[2].label);
                 }}
               />
             )}
             {view === "المبيعات" && <SalesManager />}
             {view === "الأصناف والمخزون" && (
-              <ProductManager
-                initialId={focus?.type === "product" ? focus.id : undefined}
-              />
+              <ProductManager productId={productId} settings={productPage === "settings"} />
             )}
             {view === "الطلبات" && (
               <OrderManager

@@ -44,7 +44,6 @@ export default function DashboardManager({
       <div className="intro">
         <div>
           <h2>مرحبًا بك 👋</h2>
-          <p>هذه نظرة مباشرة على أداء نيو كافي ستور.</p>
         </div>
         <button className="secondary" onClick={() => location.reload()}>
           تحديث البيانات
@@ -120,7 +119,7 @@ export default function DashboardManager({
           {data.alerts.length ? (
             <div className="dashboard-alerts">
               {data.alerts.map((a) => (
-                <button key={a.id} onClick={() => openRecord("product", a.id)}>
+                <a className="inventory-link" key={a.id} href={`/store/products/${a.id}`}>
                   <i>!</i>
                   <span>
                     <b>{a.name_ar}</b>
@@ -131,7 +130,7 @@ export default function DashboardManager({
                       ? "نفد"
                       : `${a.stock_quantity} متبقي`}
                   </em>
-                </button>
+                </a>
               ))}
             </div>
           ) : (
@@ -146,7 +145,6 @@ export default function DashboardManager({
         <div className="head">
           <div>
             <h3>أحدث الطلبات والمبيعات</h3>
-            <p>آخر العمليات من الموقع والمتجر</p>
           </div>
           <button onClick={() => go("الطلبات")}>عرض الكل ←</button>
         </div>

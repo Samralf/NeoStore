@@ -10,12 +10,12 @@ import EmailSettings from './email-settings';
 import styles from './settings-tabs.module.css';
 
 const topics = [
-  {id:'payments', title:'طرق الدفع', note:'الدفع عند الاستلام وإنستاباي وطرق الدفع المتاحة للعملاء', icon:'▣', Component:PaymentSettings},
-  {id:'paymob', title:'ربط Paymob', note:'مفاتيح الربط وإعدادات واختبارات بوابة الدفع', icon:'↗', Component:PaymobSettings},
-  {id:'messages', title:'بوابة الرسائل', note:'اتصال بوابة OTP ومتابعة الإرسال والأرقام المحظورة', icon:'✉', Component:SmsGatewayManager},
-  {id:'email', title:'البريد الإلكتروني', note:'كتابة الرسائل وإرسالها ومراجعة سجل الإرسال', icon:'@', Component:EmailSettings},
-  {id:'message-reports', title:'تقارير الرسائل', note:'عدد الرسائل وحالات الإرسال خلال الفترة المحددة', icon:'▤', Component:SmsReport},
-  {id:'account', title:'الحساب والأمان', note:'كلمة المرور والمصادقة الثنائية والنسخ الاحتياطي وسجل الأمان', icon:'◇', Component:AccountSettings},
+  {id:'payments', title:'طرق الدفع', icon:'▣', Component:PaymentSettings},
+  {id:'paymob', title:'ربط Paymob', icon:'↗', Component:PaymobSettings},
+  {id:'messages', title:'بوابة الرسائل', icon:'✉', Component:SmsGatewayManager},
+  {id:'email', title:'البريد الإلكتروني', icon:'@', Component:EmailSettings},
+  {id:'message-reports', title:'تقارير الرسائل', icon:'▤', Component:SmsReport},
+  {id:'account', title:'الحساب والأمان', icon:'◇', Component:AccountSettings},
 ];
 
 export default function SettingsTabs(){
@@ -32,14 +32,14 @@ export default function SettingsTabs(){
   return <div className={styles.settings} dir="rtl">
     <header className={styles.intro}>
       <span className={styles.headingIcon} aria-hidden="true">⚙</span>
-      <div><h2>إعدادات المتجر</h2><p>كل إعداداتك في مكان واحد. اختر الموضوع الذي تريد إدارته.</p></div>
+      <div><h2>إعدادات المتجر</h2></div>
     </header>
     <div className={styles.tablist} role="tablist" aria-label="أقسام الإعدادات">
       {topics.map((topic,index)=><button key={topic.id} type="button" role="tab" id={`settings-tab-${topic.id}`} aria-controls={`settings-panel-${topic.id}`} aria-selected={active===index} tabIndex={active===index?0:-1} ref={node=>{buttons.current[index]=node;}} onClick={()=>select(index)} onKeyDown={e=>navigate(e,index)}><span aria-hidden="true">{topic.icon}</span>{topic.title}</button>)}
     </div>
     {/* Mount on first visit, then retain drafts when switching between topics. */}
-    {topics.map(({id,title,note,Component},index)=><section key={id} id={`settings-panel-${id}`} role="tabpanel" aria-labelledby={`settings-tab-${id}`} tabIndex={0} hidden={active!==index} className={styles.panel}>
-      {visited.has(index)&&<><div className={styles.topic}><h3>{title}</h3><p>{note}</p><small>احفظ تغييراتك من داخل القسم قبل مغادرة الإعدادات.</small></div><Component/></>}
+    {topics.map(({id,Component},index)=><section key={id} id={`settings-panel-${id}`} role="tabpanel" aria-labelledby={`settings-tab-${id}`} tabIndex={0} hidden={active!==index} className={styles.panel}>
+      {visited.has(index)&&<Component/>}
     </section>)}
   </div>;
 }

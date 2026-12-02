@@ -117,7 +117,6 @@ export default function CategoryManager() {
       <div className="head">
         <div>
           <h3>أقسام المنتجات</h3>
-          <p>إنشاء وتعديل وإخفاء الأقسام وترتيب ظهورها على الموقع</p>
         </div>
         <button
           className="secondary"
