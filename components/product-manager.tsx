@@ -6,6 +6,8 @@ import BarcodePrinter from "./barcode-printer";
 import CategoryManager from "./category-manager";
 import ProductBulkImport from "./product-bulk-import";
 
+type Category = { slug: string; name_ar: string; name_en: string };
+
 type Product = {
   id: number;
   code: string;
@@ -51,6 +53,8 @@ export default function ProductManager({productId, settings}: {productId?: numbe
     [error, setError] = useState("");
   const [editing, setEditing] = useState<Product | null>(null),
     [adding, setAdding] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState<"all" | "available" | "low" | "expiry">(
       "all",
@@ -77,10 +81,33 @@ export default function ProductManager({productId, settings}: {productId?: numbe
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
   }, [load, settings]);
+  useEffect(() => {
+    if (settings) return;
+    const controller = new AbortController();
+    fetch("/api/categories", {signal: controller.signal, cache: "no-store"})
+      .then(async response => {
+        if (response.ok) {
+          const data = await response.json<Category[]>();
+          if (!controller.signal.aborted) setCategories(data);
+        }
+      })
+      .catch(() => { /* The product list also supplies existing category codes. */ });
+    return () => controller.abort();
+  }, [settings]);
+  const categoryOptions = useMemo(() => {
+    const options = new Map(categories.map(category => [category.slug, category]));
+    for (const product of rows) {
+      const slug = product.category || "";
+      if (!options.has(slug))
+        options.set(slug, {slug, name_ar: slug || "بدون قسم", name_en: ""});
+    }
+    return Array.from(options.values());
+  }, [categories, rows]);
   const selected = productId ? rows.find(row => row.id === productId) : null;
   const shown = useMemo(
     () =>
       rows.filter((p) => {
+        if (categoryFilter !== null && (p.category || "") !== categoryFilter) return false;
         const q = query.trim().toLowerCase(),
           matches =
             !q ||
@@ -94,7 +121,7 @@ export default function ProductManager({productId, settings}: {productId?: numbe
         if (filter === "expiry") return Boolean(expiry(p.nearest_expiry));
         return true;
       }),
-    [rows, query, filter],
+    [rows, query, filter, categoryFilter],
   );
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,7 +188,7 @@ export default function ProductManager({productId, settings}: {productId?: numbe
       {!settings && !productId && <>
       <div className="toolbar">
         <div>
-          <h2>الأصناف ({rows.length})</h2>
+          <h2>الأصناف ({shown.length})</h2>
         </div>
         <label className="barcode-search">
           ▥
@@ -180,12 +207,21 @@ export default function ProductManager({productId, settings}: {productId?: numbe
           ＋ إضافة صنف جديد
         </button>
       </div>
-      <div className="filters">
+      <div className="inventory-category-filter" role="group" aria-label="قسم الصنف">
+        <button type="button" aria-pressed={categoryFilter === null} onClick={() => setCategoryFilter(null)}>كل الأقسام</button>
+        {categoryOptions.map(category => (
+          <button key={category.slug} type="button" aria-pressed={categoryFilter === category.slug}
+            onClick={() => setCategoryFilter(category.slug)}>
+            {category.name_ar || category.name_en || category.slug}
+          </button>
+        ))}
+      </div>
+      <div className="filters" role="group" aria-label="حالة المخزون">
         <button
           className={filter === "all" ? "active" : ""}
           onClick={() => setFilter("all")}
         >
-          كل الأصناف ({rows.length})
+          كل الحالات
         </button>
         <button
           className={filter === "available" ? "active" : ""}
@@ -319,6 +355,7 @@ export default function ProductManager({productId, settings}: {productId?: numbe
       {(adding || editing) && (
         <ProductForm
           item={editing}
+          categories={categoryOptions}
           error={error}
           close={() => {
             setAdding(false);
@@ -334,23 +371,18 @@ export default function ProductManager({productId, settings}: {productId?: numbe
 
 function ProductForm({
   item,
+  categories,
   error,
   close,
   save,
 }: {
   item: Product | null;
+  categories: Category[];
   error: string;
   close: () => void;
   save: (e: FormEvent<HTMLFormElement>) => void;
 }) {
-  const [categories, setCategories] = useState<
-    { slug: string; name_en: string; name_ar: string }[]
-  >([]);
-  useEffect(() => {
-    fetch("/api/categories")
-      .then((response) => response.json())
-      .then((data) => setCategories(Array.isArray(data) ? data : []));
-  }, []);
+  const [categorySlug, setCategorySlug] = useState(item?.category || empty.category);
   const values = item
     ? {
         code: item.code,
@@ -407,10 +439,10 @@ function ProductForm({
           </label>
           <label className="wide">
             قسم المنتج
-            <select name="category" defaultValue={values.category}>
+            <select name="category" value={categorySlug} onChange={e => setCategorySlug(e.target.value)} required>
               {categories.map((category) => (
                 <option key={category.slug} value={category.slug}>
-                  {category.name_en} — {category.name_ar}
+                  {category.name_en ? `${category.name_en} — ` : ""}{category.name_ar}
                 </option>
               ))}
             </select>

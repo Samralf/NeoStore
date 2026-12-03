@@ -1,17 +1,17 @@
 import { env } from "cloudflare:workers";
 import { isAuthenticated } from "../../../lib/auth";
-import { setupOrders } from "../../../lib/orders";
+import { setupCustomerHistory } from "../../../lib/customer-history";
 
 type Result = { id: number; type: "product" | "order" | "customer"; title: string; detail: string };
 type ProductSearchRow = { id: number; name_ar: string; code: string; stock_quantity: number };
 type OrderSearchRow = { id: number; order_number: string; customer: string; total: number };
-type CustomerSearchRow = { id: number; name: string; phone: string };
+type CustomerSearchRow = { id: number; name: string; phone: string; customer_code: string };
 
 export async function GET(request: Request) {
   if (!await isAuthenticated(request)) return Response.json({ error: "غير مصرح" }, { status: 401 });
   const query = new URL(request.url).searchParams.get("q")?.trim();
   if (!query || query.length < 2) return Response.json([]);
-  await setupOrders();
+  await setupCustomerHistory();
   const pattern = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
   const results: Result[] = [];
   try {
@@ -32,9 +32,9 @@ export async function GET(request: Request) {
   } catch {}
   try {
     const customers = await env.DB.prepare(
-      `SELECT id,name,phone FROM customers WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 6`,
-    ).bind(pattern, pattern).all<CustomerSearchRow>();
-    results.push(...customers.results.map((c) => ({ id: c.id, type: "customer" as const, title: c.name, detail: c.phone })));
+      `SELECT id,name,phone,customer_code FROM crm_customer_directory WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR customer_code LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 6`,
+    ).bind(pattern, pattern, pattern).all<CustomerSearchRow>();
+    results.push(...customers.results.map((c) => ({ id: c.id, type: "customer" as const, title: c.name, detail: [c.customer_code,c.phone].filter(Boolean).join(" · ") })));
   } catch {}
   return Response.json(results.slice(0, 12));
 }

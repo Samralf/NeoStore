@@ -369,3 +369,32 @@ test('catalog failures return an uncacheable error rather than an empty successf
   assert.equal(response.headers.get('cache-control'),'no-store');
   assert.ok((await response.json()).error);
 });
+
+test('customer codes retain order snapshots and isolate guests from accounts with the same contact number',async()=>{
+  const customers = await import('../app/api/customers/route.ts');
+  const get = async params => (await customers.GET(new Request('https://local/api/customers'+params))).json();
+  await get('');
+  // Registered after installation, with the same phone as earlier guest orders.
+  sqlite.exec("INSERT INTO customers(id,name,phone,email,created_at) VALUES(4001,'Test customer','01000000000','history@example.test','2026-12-01')");
+  seedOrder(9100,'new',4001);
+  seedOrder(9101,'shipped',4001);
+  seedOrder(9102,'new');
+  sqlite.exec("UPDATE orders SET created_at='2026-12-01T12:00:00Z' WHERE id=9100; UPDATE orders SET created_at='2026-12-02T12:00:00Z',subtotal=200,discount=10,charged_shipping=25,total=215 WHERE id=9101");
+  const code = 'NC-C-004001';
+  const history = await get('?code='+code);
+  assert.equal(history.customer.email,'history@example.test');
+  assert.deepEqual(history.orders.map(o=>o.id),[9101,9100]);
+  assert.equal(history.orders[0].created_at,'2026-12-02T12:00:00Z');
+  assert.equal(history.orders[0].total,215);
+  assert.deepEqual(history.orders[0].items,[{product_id:1,product_name:'Coffee',quantity:2,unit_price:100}]);
+  sqlite.exec("UPDATE customers SET phone='01122222222',email='updated@example.test' WHERE id=4001");
+  assert.equal((await get('?id=4001')).customer.customer_code,code);
+  assert.equal((await get('?code=NC-C-000042')).customer.id,42);
+  const guestCode = sqlite.prepare('SELECT customer_code FROM crm_customer_orders WHERE order_id=9102').get().customer_code;
+  const guests = await get('?code='+guestCode);
+  assert.ok(guests.orders.some(o=>o.id===9102));
+  assert.ok(guests.orders.some(o=>o.id===1)); // predates the registry
+  assert.ok(guests.orders.every(o=>o.id!==9100 && o.id!==9101));
+  const orderResponse=await orders.GET(new Request('https://local/api/orders?id=9100'));
+  assert.equal((await orderResponse.json()).order.customer_code,code);
+});

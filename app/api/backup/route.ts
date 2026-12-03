@@ -8,6 +8,7 @@ const tables = [
   "inventory_batches",
   "inventory_movements",
   "customers",
+  "customer_codes",
   "customer_accounts",
   "customer_addresses",
   "google_accounts",

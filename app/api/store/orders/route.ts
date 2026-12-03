@@ -14,6 +14,7 @@ import { normalizePhone } from "../../../../lib/otp";
 import {emailReady,sendEmail,validEmail} from '../../../../lib/transactional-email';
 import {setupCustomerPasswords} from '../../../../lib/customer-password';
 import {setupGoogleAuth} from '../../../../lib/google-auth';
+import {setupCustomerHistory} from '../../../../lib/customer-history';
 type Line = { id: number; quantity: number };
 type Product = {
   id: number;
@@ -178,6 +179,7 @@ export async function POST(r: Request) {
     });
     return reply({testPayment:true,attempt});
   }
+  await setupCustomerHistory();
   await env.DB.prepare(
     `CREATE TRIGGER IF NOT EXISTS prevent_invalid_product_reservation
      BEFORE UPDATE OF reserved_quantity,website_quantity ON products

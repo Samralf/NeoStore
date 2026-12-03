@@ -69,7 +69,7 @@ export default function Home({productPage, productId, initialView, initialRecord
   const [focus, setFocus] = useState<{
     type: SearchResult["type"];
     id: number;
-  } | null>(initialRecord && Number.isSafeInteger(initialRecord) && initialRecord > 0 &&
+  } | null>(initialRecord && Number.isSafeInteger(initialRecord) &&
     (firstView === "الطلبات" || firstView === "العملاء")
     ? {type:firstView === "الطلبات" ? "order" : "customer", id:initialRecord} : null);
   useEffect(() => {

@@ -6,6 +6,7 @@ type Order = {
   id: number;
   order_number: string;
   customer_name: string;
+  customer_code?: string | null;
   verified_phone: string;
   delivery_phone?: string | null;
   customer_email?: string | null;
@@ -85,7 +86,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
           (filter === "all" || o.status === filter) &&
           (paymentFilter==='all'||o.payment_status===paymentFilter)&&
           (!from||localDay(o.created_at)>=from)&&(!to||localDay(o.created_at)<=to)&&
-          `${o.order_number} ${o.customer_name} ${o.verified_phone} ${o.delivery_phone||''} ${o.customer_email||''} ${o.governorate_name} ${o.delivery_address}`
+          `${o.order_number} ${o.customer_code||''} ${o.customer_name} ${o.verified_phone} ${o.delivery_phone||''} ${o.customer_email||''} ${o.governorate_name} ${o.delivery_address}`
             .toLowerCase()
             .includes(query.trim().toLowerCase()),
       ),
@@ -269,6 +270,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
             <div>
               <small>العميل</small>
               <b>{selected.order.customer_name}</b>
+              {selected.order.customer_code&&<small className="crm-code" dir="ltr">{selected.order.customer_code}</small>}
             </div>
             <div>
               <small>هاتف التوصيل المكتوب في الطلب</small>
