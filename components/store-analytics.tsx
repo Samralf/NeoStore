@@ -1,10 +1,17 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useSyncExternalStore} from 'react';
 import {usePathname} from 'next/navigation';
 import {ANALYTICS_READY,readAnalyticsChoice,saveAnalyticsChoice,startAnalytics,trackPage,validMeasurementId,type AnalyticsChoice} from '../lib/analytics';
 
+function watchStoreLanguage(update: () => void) {
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
+  return () => observer.disconnect();
+}
+
 export default function StoreAnalytics({measurementId}:{measurementId:string}) {
   const pathname=usePathname();
+  const arabic = useSyncExternalStore(watchStoreLanguage, () => document.documentElement.lang === 'ar', () => false);
   const [choice,setChoice]=useState<AnalyticsChoice|null>(null);
   const [ready,setReady]=useState(false);
   const [settings,setSettings]=useState(false);
@@ -23,17 +30,19 @@ export default function StoreAnalytics({measurementId}:{measurementId:string}) {
     // Reload after revocation/re-grant so the Google library cannot retain an old consent state.
     if(window.neoAnalyticsId) location.reload();
   }
-  return <>
-    {(choice===null||settings)?<section className="analytics-consent" aria-label="Analytics privacy / خصوصية الإحصائيات">
-      <div><strong>إحصائيات الزيارات / Visitor analytics</strong>
-        <p dir="rtl">نستخدم Google Analytics لقياس الصفحات والزيارات ووقت التفاعل والبلد. يمكنك الرفض والاستمرار في التسوق.</p>
-        <p>Allow optional analytics to help us improve the store. You can decline and keep shopping.</p>
-        <a href="/privacy">الخصوصية / Privacy</a>
-      </div>
+  if (choice !== null && !settings) {
+    return <button type="button" className="analytics-settings" onClick={() => setSettings(true)}>
+      {arabic ? 'إعدادات الخصوصية' : 'Privacy settings'}
+    </button>;
+  }
+  return (
+    <section className="analytics-consent" aria-label={arabic ? 'ملفات الارتباط' : 'Cookies'}>
+      <p>{arabic ? 'نستخدم ملفات ارتباط اختيارية (كوكيز) لقياس زيارات المتجر.' : 'We use optional cookies to measure store visits.'}</p>
       <div className="analytics-consent-actions">
-        <button onClick={()=>choose('denied')}>رفض / Decline</button>
-        <button onClick={()=>choose('granted')}>موافقة / Allow</button>
+        <a href="/privacy">{arabic ? 'الخصوصية' : 'Privacy'}</a>
+        <button type="button" onClick={() => choose('denied')}>{arabic ? 'رفض' : 'Decline'}</button>
+        <button type="button" onClick={() => choose('granted')}>{arabic ? 'قبول' : 'Accept'}</button>
       </div>
-    </section>:<button className="analytics-settings" onClick={()=>setSettings(true)}>الخصوصية / Privacy settings</button>}
-  </>;
+    </section>
+  );
 }

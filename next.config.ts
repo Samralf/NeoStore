@@ -11,7 +11,18 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    // Only public shopping pages load the Google tag, after explicit consent.
+    const csp = securityHeaders[0];
+    const shopPolicy = {
+      key: csp.key,
+      value: csp.value.replace("script-src 'self' 'unsafe-inline';",
+        "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com;")
+        + ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com',
+    };
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      ...['/', '/product/:id', '/privacy'].map(source => ({source,headers:[shopPolicy]})),
+    ];
   },
 };
 
