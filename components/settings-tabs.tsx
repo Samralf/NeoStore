@@ -2,6 +2,7 @@
 
 import {useRef, useState, type KeyboardEvent} from 'react';
 import PaymentSettings from './payment-settings';
+import GeideaSettings from './geidea-settings';
 import PaymobSettings from './paymob-settings';
 import SmsGatewayManager from './sms-gateway-manager';
 import SmsReport from './sms-report';
@@ -11,6 +12,7 @@ import styles from './settings-tabs.module.css';
 
 const topics = [
   {id:'payments', title:'طرق الدفع', icon:'▣', Component:PaymentSettings},
+  {id:'geidea', title:'ربط جيديا', icon:'↗', Component:GeideaSettings},
   {id:'paymob', title:'ربط Paymob', icon:'↗', Component:PaymobSettings},
   {id:'messages', title:'بوابة الرسائل', icon:'✉', Component:SmsGatewayManager},
   {id:'email', title:'البريد الإلكتروني', icon:'@', Component:EmailSettings},

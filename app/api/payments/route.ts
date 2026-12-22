@@ -1,13 +1,19 @@
 import{env}from'cloudflare:workers';import{isAuthenticated}from'../../../lib/auth';import{paymentConfig,savePaymentConfig}from'../../../lib/payments';import{isSafeImage}from'../../../lib/security';
-export async function GET(r:Request){if(!await isAuthenticated(r))return Response.json({error:'Unauthorized'},{status:401});return Response.json(await paymentConfig())}
+import {credentials} from '../../../lib/geidea';
+export async function GET(r:Request){
+ if(!await isAuthenticated(r))return Response.json({error:'Unauthorized'},{status:401});
+ return Response.json({...await paymentConfig(),geideaConfigured:!!await credentials('live')},{headers:{'cache-control':'no-store'}});
+}
 export async function PATCH(r:Request) {
  if (!await isAuthenticated(r)) return Response.json({error:'Unauthorized'},{status:401});
- const body = await r.json<{cash?:boolean;instapay?:boolean;paymob?:boolean}>();
+ const body = await r.json<{cash?:boolean;instapay?:boolean;paymob?:boolean;geidea?:boolean}>();
  const current = await paymentConfig();
- const config = {...current,cash:!!body.cash,instapay:!!body.instapay,paymob:!!body.paymob,paymobConfigured:false};
+ const geidea = body.geidea===undefined ? current.geidea : body.geidea===true;
+ const config = {...current,cash:!!body.cash,instapay:!!body.instapay,paymob:!!body.paymob,geidea,paymobConfigured:false};
+ if (geidea && !await credentials('live')) return Response.json({error:'أضف بيانات التشغيل في تبويب ربط جيديا أولًا'},{status:400});
  // Paymob sandbox is available only to the designated tester.
- if (!config.cash && !(config.instapay && config.instapayImage)) {
-  return Response.json({error:'فعّل الدفع عند الاستلام أو ارفع صورة إنستاباي وفعّله ليتمكن العملاء من إتمام الطلب.'},{status:400});
+ if (!config.cash && !(config.instapay && config.instapayImage) && !geidea) {
+  return Response.json({error:'فعّل طريقة دفع واحدة جاهزة على الأقل.'},{status:400});
  }
  await savePaymentConfig(config);
  return Response.json({ok:true,config});

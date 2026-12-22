@@ -449,6 +449,7 @@ function paymentLabel(payment: string, arabic: boolean) {
     cash: ["Cash on delivery", "الدفع عند الاستلام"],
     instapay: ["Instapay", "إنستاباي"],
     paymob: ["Bank card", "بطاقة بنكية"],
+    geidea: ["Bank card via Geidea", "بطاقة بنكية عبر جيديا"],
   };
   const label = labels[payment] || [payment, payment];
   return arabic ? label[1] : label[0];

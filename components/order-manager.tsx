@@ -37,6 +37,7 @@ const statusLabel: Record<string, string> = {
     cash: "الدفع عند الاستلام",
     instapay: "إنستاباي",
     paymob: "Paymob",
+    geidea: "جيديا",
   };
 const nextStatus: Record<string, string[]> = {
   awaiting_payment: ["new", "cancelled"],
@@ -239,7 +240,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
               <td><strong>{o.customer_name}</strong><a dir="ltr" href={`tel:${(o.delivery_phone||o.verified_phone).replace(/[^+\d]/g,'')}`}>{o.delivery_phone||o.verified_phone}</a>{o.customer_email&&<small className={styles.email} dir="ltr">{o.customer_email}</small>}</td>
               <td>{o.governorate_name}<small className={styles.address} title={o.delivery_address}>{o.delivery_address}</small></td>
               <td><strong>{money(o.total)}</strong><small>{paymentLabel[o.payment_method]||o.payment_method}</small><span className={styles.badge} data-tone={o.payment_status==='paid'?'success':'neutral'}>{paymentStatusLabel[o.payment_status]||o.payment_status}</span></td>
-              <td><span className={styles.badge} data-tone={o.status==='cancelled'?'danger':o.status==='delivered'?'success':'neutral'}>{statusLabel[o.status]||o.status}</span>{!!nextStatus[o.status]?.length&&<select aria-label={`تحديث حالة الطلب ${o.order_number}`} value={o.status} disabled={saving||opening} onChange={e=>void updateRow(o,e.target.value)}><option value={o.status}>تحديث الحالة…</option>{nextStatus[o.status].map(status=><option key={status} value={status}>{statusLabel[status]}</option>)}</select>}</td>
+              <td><span className={styles.badge} data-tone={o.status==='cancelled'?'danger':o.status==='delivered'?'success':'neutral'}>{statusLabel[o.status]||o.status}</span>{!!nextStatus[o.status]?.length&&<select aria-label={`تحديث حالة الطلب ${o.order_number}`} value={o.status} disabled={saving||opening||(o.payment_method==="geidea" && o.payment_status!=="paid")} onChange={e=>void updateRow(o,e.target.value)}><option value={o.status}>تحديث الحالة…</option>{nextStatus[o.status].map(status=><option key={status} value={status}>{statusLabel[status]}</option>)}</select>}</td>
               <td><button className="secondary" disabled={opening} onClick={()=>void open(o.id)} aria-label={`تفاصيل الطلب ${o.order_number}`}>التفاصيل</button></td>
             </tr>)}</tbody>
           </table>
@@ -354,7 +355,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
               </a>
             </div>
           )}
-          <div className="admin-discount">
+          {selected.order.payment_method!=='geidea' && <div className="admin-discount">
             <label>
               خصم إداري على الطلب
               <input
@@ -376,12 +377,13 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
             <small>
               لا يظهر كعرض للزوار، ويُطبق على إجمالي الطلب عند الحفظ.
             </small>
-          </div>
+          </div>}
           <div className="status-editor">
             <label>
               حالة الطلب
               <select
                 value={draftStatus}
+                disabled={selected.order.payment_method==='geidea' && selected.order.payment_status!=='paid'}
                 onChange={(e) => {
                   setDraftStatus(e.target.value);
                   setSaved(false);
@@ -404,6 +406,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
               حالة الدفع
               <select
                 value={draftPayment}
+                disabled={selected.order.payment_method==='geidea'}
                 onChange={(e) => {
                   setDraftPayment(e.target.value);
                   setSaved(false);
@@ -413,6 +416,7 @@ export default function OrderManager({ initialId }: { initialId?: number }) {
                 <option value="proof_uploaded">تم رفع إيصال — للمراجعة</option>
                 <option value="paid">مدفوع</option>
                 <option value="refunded">مسترد</option>
+                {draftPayment==='review' && <option value="review">يحتاج مراجعة</option>}
               </select>
             </label>
           </div>

@@ -31,7 +31,7 @@ type StoreItem = {
 };
 type StoreProductResponse = { id: number; code: string; name_ar: string; name_en?: string | null; category?: string; special_price?: number | null; sale_price: number; variant?: string | null; website_quantity: number; image_url?: string | null };
 type StoreUser = { id: number; name: string; phone: string; email?: string | null; governorate?: string | null; address?: string | null; google_authenticated?: number };
-type CreateOrderResponse = { orderNumber: string; paymentMethod: string; total: number; status: string; error?: string; testPayment?: boolean; attempt?: string };
+type CreateOrderResponse = { orderNumber: string; paymentMethod: string; total: number; status: string; error?: string; testPayment?: boolean; attempt?: string; geidea?:boolean; reference?:string; checkout?:string };
 function analyticsItem(p: StoreItem, quantity: number): AnalyticsItem {
   return {item_id:String(p.id),item_name:p.name,item_category:p.cat,price:p.price,quantity};
 }
@@ -198,6 +198,7 @@ export default function Store() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ...draft,
+          language:lang,
           items: Object.entries(cart).map(([id, quantity]) => ({
             id: Number(id),
             quantity,
@@ -206,6 +207,16 @@ export default function Store() {
       }),
       d = await r.json<CreateOrderResponse>();
     if (!r.ok) throw new Error(d.error || "Could not create order");
+    if (d.geidea && d.reference) {
+      trackEvent('order_placed',{currency:'EGP',value:d.total,payment_type:'geidea',order_status:'awaiting_payment',
+        items:items.filter(p=>cart[p.id]>0).map(p=>analyticsItem(p,cart[p.id]))});
+      try {
+        sessionStorage.setItem('neo-geidea-'+d.reference,JSON.stringify({key:draft.checkoutKey,cart,lang}));
+      } catch {}
+      const url = d.checkout || '/payment/geidea?ref='+encodeURIComponent(d.reference);
+      window.location.assign(url);
+      return {redirecting:true as const};
+    }
     if (d.testPayment) {
       if (!d.attempt) throw new Error(rtl ? 'تعذر فتح صفحة الدفع التجريبي' : 'Could not open the test payment');
       window.location.assign('/payment/return?start=1&attempt='+encodeURIComponent(d.attempt));

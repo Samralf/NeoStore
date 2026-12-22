@@ -3,6 +3,8 @@ import { customerId, verifiedPhone } from "../../../../lib/customer-session";
 import { setupOrders } from "../../../../lib/orders";
 import { shippingConfig, governorates } from "../../../../lib/shipping";
 import { paymentConfig } from "../../../../lib/payments";
+import { credentials,createSession,uuid } from "../../../../lib/geidea";
+import { expireAttempts,insertAttempt,replayCheckout } from "../../../../lib/geidea-attempts";
 import { createPaymobAttempt, originAllowed, reply, shopTestConfig } from "../../../../lib/paymob";
 import { consumeRateLimit } from "../../../../lib/security";
 import {
@@ -75,6 +77,7 @@ export async function POST(r: Request) {
       address?: string;
       paymentMethod?: string;
       checkoutKey?: string;
+      language?: string;
       items?: Line[];
     }>(),
     phone=customerRow?normalizePhone(b.phone||customerRow.phone||""):verified,
@@ -103,8 +106,8 @@ export async function POST(r: Request) {
       { status: 400 },
     );
   const payments = await paymentConfig(),
-    chosen = b.paymentMethod as "cash" | "instapay" | "paymob";
-  if (!["cash","instapay","paymob"].includes(chosen) || !payments[chosen])
+    chosen = b.paymentMethod as "cash" | "instapay" | "paymob" | "geidea";
+  if (!["cash","instapay","paymob","geidea"].includes(chosen) || !payments[chosen])
     return Response.json(
       { error: "Selected payment method is not available" },
       { status: 400 },
@@ -132,6 +135,20 @@ export async function POST(r: Request) {
       { error: "Complete recipient and delivery address" },
       { status: 400 },
     );
+  let geideaKey = '';
+  const profile = chosen === 'geidea' ? await credentials('live') : null;
+  if (chosen === 'geidea') {
+    if (!profile) return reply({error:'Geidea is unavailable'},503);
+    if (!originAllowed(r)) return reply({error:'Invalid origin'},403);
+    if (typeof b.checkoutKey !== 'string' || !uuid.test(b.checkoutKey)) return reply({error:'Reopen the cart'},400);
+    const owner = String(customer || verified);
+    geideaKey = owner + ':' + b.checkoutKey;
+    await expireAttempts();
+    const previous = await replayCheckout(geideaKey);
+    if (previous) return previous;
+    if (!(await consumeRateLimit('geidea-checkout',owner,12,900)).allowed)
+      return reply({error:'Too many attempts. Try again later.'},429);
+  }
   const products: Product[] = [];
   for (const line of lines) {
     const p = await env.DB.prepare(
@@ -160,10 +177,8 @@ export async function POST(r: Request) {
     total = subtotal + chargedShipping,
     now = new Date().toISOString(),
     number = `NC-${now.slice(2, 10).replaceAll("-", "")}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
-    payment = ["cash", "instapay", "paymob"].includes(b.paymentMethod || "")
-      ? b.paymentMethod!
-      : "cash",
-    status = payment === "instapay" ? "awaiting_payment" : "new";
+    payment = chosen,
+    status = payment === "instapay" || payment === "geidea" ? "awaiting_payment" : "new";
   // Sandbox uses the same catalog and shipping totals, without reserving stock or creating a sale.
   if (sandbox) {
     if (!originAllowed(r)) return reply({error:"Invalid origin"},403);
@@ -228,9 +243,23 @@ export async function POST(r: Request) {
       ];
     }),
   ];
+  if (profile) {
+    const cents = Math.round(total*100);
+    if (!Number.isSafeInteger(cents) || cents<1) return reply({error:'Invalid payment total'},400);
+    try {
+      const session = await createSession(profile.data,cents,b.language==='ar'?'ar':'en');
+      statements.push(insertAttempt(session,profile.cipher,cents,{number,key:geideaKey}));
+    } catch {
+      return reply({error:b.language==='ar'?'تعذّر فتح جيديا. جرّب طريقة دفع أخرى.':'Could not open Geidea. Try another payment method.'},502);
+    }
+  }
   try {
     await env.DB.batch(statements);
   } catch (error) {
+    if (geideaKey) {
+      const previous = await replayCheckout(geideaKey);
+      if (previous) return previous;
+    }
     const stockChanged=error instanceof Error && /Insufficient stock/i.test(error.message);
     console.error('Store order save failed', {orderNumber:number,reason:stockChanged?'stock_conflict':'database_write_failed'});
     return Response.json(
@@ -246,10 +275,11 @@ export async function POST(r: Request) {
     if(order){
       await env.DB.prepare("INSERT OR IGNORE INTO order_email_delivery(order_id,email,status,updated_at) VALUES(?,?,'pending',?)").bind(order.id,recipient,new Date().toISOString()).run();
       const productsText=lines.map(line=>{const p=products.find(item=>item.id===line.id)!;return `${p.name_ar} × ${line.quantity}`;}).join('\n');
-      try{const sent=await sendEmail(recipient,`Neo Coffee order ${number} | طلبك من نيو كافي`,`تم تسجيل طلبك رقم ${number}\nOrder ${number} has been placed.\n\n${productsText}\n\nالإجمالي / Total: ${total} EGP\nالتوصيل / Delivery: ${gov[0]} - ${b.address}\nطريقة الدفع / Payment: ${payment}\n${payment==='instapay'?'الطلب في انتظار مراجعة إيصال التحويل.':'سنتواصل معك بشأن تجهيز الطلب.'}`);await env.DB.prepare("UPDATE order_email_delivery SET status='sent',provider_id=?,sent_at=?,updated_at=? WHERE order_id=?").bind(sent.messageId,new Date().toISOString(),new Date().toISOString(),order.id).run();}
+      try{const sent=await sendEmail(recipient,`Neo Coffee order ${number} | طلبك من نيو كافي`,`تم تسجيل طلبك رقم ${number}\nOrder ${number} has been placed.\n\n${productsText}\n\nالإجمالي / Total: ${total} EGP\nالتوصيل / Delivery: ${gov[0]} - ${b.address}\nطريقة الدفع / Payment: ${payment}\n${payment==='geidea'?'الطلب في انتظار تأكيد الدفع من جيديا.':payment==='instapay'?'الطلب في انتظار مراجعة إيصال التحويل.':'سنتواصل معك بشأن تجهيز الطلب.'}`);await env.DB.prepare("UPDATE order_email_delivery SET status='sent',provider_id=?,sent_at=?,updated_at=? WHERE order_id=?").bind(sent.messageId,new Date().toISOString(),new Date().toISOString(),order.id).run();}
       catch{await env.DB.prepare("UPDATE order_email_delivery SET status='failed',updated_at=? WHERE order_id=?").bind(new Date().toISOString(),order.id).run();}
     }
   }
+  if (geideaKey) return await replayCheckout(geideaKey) ?? reply({error:'Checkout unavailable'},503);
   return Response.json({
     ok: true,
     orderNumber: number,

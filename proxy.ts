@@ -17,11 +17,13 @@ export function proxy(request: Request) {
   const isWrite = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method);
   const isApi = url.pathname.startsWith('/api/');
   const deviceGateway = url.pathname === '/api/sms-gateway/jobs';
+  // Geidea authenticates the callback by signature, independent of browser Origin.
+  const geideaWebhook = url.pathname === '/api/geidea/webhook' && request.method === 'POST';
   const origin = request.headers.get('origin');
   const expectedOrigin = `${url.protocol}//${host}`;
   // Browsers attach Origin to cross-site fetch/form writes. Requests without an
   // Origin are kept for the authenticated Android gateway and server tooling.
-  if (isWrite && isApi && !deviceGateway && origin && origin !== expectedOrigin) {
+  if (isWrite && isApi && !deviceGateway && !geideaWebhook && origin && origin !== expectedOrigin) {
     return Response.json({ error: 'Cross-site request rejected' }, { status: 403 });
   }
 }

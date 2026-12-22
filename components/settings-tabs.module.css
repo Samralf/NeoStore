@@ -15,3 +15,10 @@
 .panel :global(.payment-settings) input:focus{outline:2px solid #357ccc;outline-offset:2px}
 @media(max-width:700px){.intro{padding:18px;align-items:flex-start}.intro h2{font-size:20px}.headingIcon{flex-basis:42px;height:42px}.tablist button{padding:10px 14px}.panel{margin-top:16px}.panel :global(.toolbar){flex-wrap:wrap;gap:12px}.panel :global(.payment-toggle-list){grid-template-columns:1fr}.panel :global(.card){padding:18px}.topic small{line-height:1.7}}
 @media(prefers-reduced-motion:reduce){.tablist button{transition:none}}
+.geideaModes{display:flex;gap:5px;padding:5px;border-radius:12px;background:#eff4f9;width:fit-content;margin:22px 0 12px}
+.geideaModes button{border:1px solid transparent;background:transparent;font:inherit;color:#395673;padding:9px 15px;border-radius:8px}
+.geideaModes button[aria-pressed=true]{background:white;border-color:#afcbe7;color:#1459a4}
+.geideaForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));align-items:end;gap:16px;margin:18px 0}
+.geideaForm button{min-height:46px}
+.geideaUrl{display:grid;gap:8px;margin:24px 0 8px}
+.geideaUrl input{font-size:14px}

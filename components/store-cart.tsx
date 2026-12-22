@@ -269,6 +269,8 @@ export default function StoreCart({
                                     "Scan and transfer with Instapay",
                                     "امسح الكود وحوّل عبر إنستاباي",
                                   )
+                                : m.id === "geidea"
+                                  ? tr("Continue to Geidea to pay securely", "هتكمّل الدفع على صفحة جيديا الآمنة")
                                 : tr(
                                     "Try hosted checkout with Paymob test details. No money is charged.",
                                     "جرّب الدفع ببيانات اختبار Paymob. لن يُخصم مبلغ حقيقي.",
