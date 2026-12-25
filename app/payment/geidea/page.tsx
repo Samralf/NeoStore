@@ -56,7 +56,7 @@ export default function GeideaReturn(){
       <h2 aria-live="polite">{error?tr('تعذّر التحقق من الدفع','Could not verify payment'):result?labels[result.state]:tr('جاري التحقق…','Checking…')}</h2>
       {result?.orderNumber && <strong dir="ltr">{result.orderNumber}</strong>}
       {(error||result?.state==='pending'||result?.state==='review')&&<button className="primary" onClick={()=>setRetry(n=>n+1)}>{tr('تحديث الحالة','Check again')}</button>}
-      <a className="secondary" href={result?.test?'/store':'/'}>{result?.test?tr('العودة للنظام','Back to admin'):tr('العودة للمتجر','Back to store')}</a>
+      <a className="secondary" href={result?.test?'/store?view=الإعدادات&tab=geidea':'/'}>{result?.test?tr('العودة لإعدادات جيديا','Back to Geidea settings'):tr('العودة للمتجر','Back to store')}</a>
     </section>
   </main>;
 }

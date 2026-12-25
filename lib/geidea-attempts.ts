@@ -7,7 +7,7 @@ type Session = Awaited<ReturnType<typeof createSession>>;
 type State = 'pending'|'paid'|'failed'|'expired'|'review';
 type Attempt = {
   reference:string; order_number:string|null; amount_cents:number; credential_cipher:string;
-  state:State; provider_id:string|null; expires:number; mode:Mode; session_id:string;
+  state:State; provider_id:string|null; expires:number; mode:Mode; session_id:string; updated_at:string;
 };
 let ready:Promise<void>|undefined;
 export function setupGeidea() {
@@ -40,6 +40,17 @@ export async function getAttempt(reference:string) {
   if (!uuid.test(reference)) return null;
   await setupGeidea();
   return env.DB.prepare('SELECT * FROM geidea_attempts WHERE reference=?').bind(reference).first<Attempt>();
+}
+
+// Match the exact encrypted settings version. Earlier keys and live orders
+// must never make the current test account appear verified.
+export async function lastGeideaTest(cipher:string) {
+  await setupGeidea();
+  const row = await env.DB.prepare(`SELECT * FROM geidea_attempts
+    WHERE mode='test' AND credential_cipher=? ORDER BY rowid DESC LIMIT 1`)
+    .bind(cipher).first<Attempt>();
+  const last = await currentAttempt(row);
+  return last ? {state:last.state,updatedAt:last.updated_at} : null;
 }
 
 export async function replayCheckout(key:string) {
@@ -109,12 +120,15 @@ export async function expireAttempts() {
     .bind(Date.now()-grace).all<Attempt>();
   for (const row of rows.results) await settle(row,'expired',null);
 }
-export async function statusFor(reference:string) {
-  let a = await getAttempt(reference);
+async function currentAttempt(a:Attempt|null) {
   if (a?.state==='pending' && a.expires+grace<=Date.now()) {
     await settle(a,'expired',null);
-    a = await getAttempt(reference);
+    return getAttempt(a.reference);
   }
+  return a;
+}
+export async function statusFor(reference:string) {
+  const a = await currentAttempt(await getAttempt(reference));
   if (!a) return reply({error:'Unknown payment'},404);
   return reply({state:a.state,orderNumber:a.order_number,test:a.mode==='test'});
 }

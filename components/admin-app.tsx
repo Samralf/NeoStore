@@ -44,10 +44,11 @@ const orders = [
   ["#NC-1045", "نور حسين", "الدقهلية", "410 ج.م", "تم التسليم"],
 ];
 
-export default function Home({productPage, productId, initialView, initialRecord}: {
+export default function Home({productPage, productId, initialView, initialRecord, initialTab}: {
   productPage?: "list" | "settings" | "detail";
   productId?: number;
   initialView?: string;
+  initialTab?: string;
   initialRecord?: number;
 }) {
   const firstView = productPage ? "الأصناف والمخزون" : menu.find(item => item.label === initialView)?.label || "الرئيسية";
@@ -181,7 +182,7 @@ export default function Home({productPage, productId, initialView, initialRecord
             )}
             {view === "الشحن والعروض" && <ShippingManager />}
             {view === "الإعدادات" && (
-              <SettingsTabs />
+              <SettingsTabs initialTab={initialTab} />
             )}
             {view === "العملاء" && (
               <CustomerManager

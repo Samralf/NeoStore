@@ -3,16 +3,44 @@ import {useEffect,useState,type FormEvent} from 'react';
 import styles from './settings-tabs.module.css';
 
 type Mode='test'|'live';
-type Data={test:{savedAt:string}|null;live:{savedAt:string}|null;webhook:string|null};
+const labels={pending:'في انتظار تأكيد جيديا',paid:'نجح الاختبار وتأكد الدفع',failed:'لم يكتمل الدفع',expired:'انتهت المهلة دون تأكيد',review:'يحتاج مراجعة'};
+type LastTest={state:keyof typeof labels;updatedAt:string};
+type Data={test:{savedAt:string;lastTest:LastTest|null}|null;live:{savedAt:string}|null;webhook:string|null};
+// This draft contains only public store URLs. Never interpolate form fields.
+const requestBody=`Dear Geidea Egypt Support,
+
+Could you please help us obtain a test merchant account for Neo Coffee Store? We need to test Geidea Hosted Payment Page (HPP) Checkout v2 with card payments in EGP.
+
+Storefront: https://neocoffeestore.com/
+Webhook: https://neocoffeestore.com/api/geidea/webhook
+Return page: https://neocoffeestore.com/payment/geidea (with a unique reference per session)
+
+Please confirm the Egypt sandbox endpoints and how to access the test Merchant Public Key and API Password securely through your portal. Please do not send passwords or API keys by email.
+
+This request is for sandbox testing only. Please keep live payments disabled.
+
+Thank you,
+Neo Coffee Store`;
+const requestUrl='mailto:customersupport.eg@geidea.net?subject='+encodeURIComponent('Egypt sandbox account request for Neo Coffee Store (EGP)')+'&body='+encodeURIComponent(requestBody);
+
+async function readSettings(){
+  const r=await fetch('/api/geidea/config',{cache:'no-store'});
+  if(!r.ok)throw Error();
+  return r.json<Data>();
+}
 export default function GeideaSettings(){
   const [data,setData]=useState<Data|null>(null), [mode,setMode]=useState<Mode>('test');
   const [busy,setBusy]=useState(false), [error,setError]=useState(''), [message,setMessage]=useState('');
   useEffect(()=>{
-    fetch('/api/geidea/config',{cache:'no-store'}).then(async r=>{
-      if(!r.ok)throw Error();
-      setData(await r.json<Data>());
-    }).catch(()=>setError('تعذّر تحميل إعدادات جيديا'));
+    let active=true;
+    readSettings().then(value=>{if(active)setData(value)}).catch(()=>{if(active)setError('تعذّر تحميل إعدادات جيديا')});
+    return ()=>{active=false};
   },[]);
+  const last=mode==='test'?data?.test?.lastTest:null;
+  async function refresh(){
+    setBusy(true);setError('');
+    try{setData(await readSettings())}catch{setError('تعذّر تحديث حالة الاختبار')}finally{setBusy(false)}
+  }
   async function submit(event?:FormEvent<HTMLFormElement>){
     event?.preventDefault();
     if(busy)return;
@@ -42,6 +70,17 @@ export default function GeideaSettings(){
         </button>)}
       </div>
       <p>{data[mode]?'آخر حفظ '+new Date(data[mode]!.savedAt).toLocaleString('ar-EG'):'بيانات الحساب غير مضافة'}</p>
+      <div className={styles.geideaLinks}>
+        {mode==='test'&& !data.test && <a href={requestUrl}>طلب حساب اختبار بالبريد</a>}
+        <a target="_blank" rel="noopener noreferrer" href="https://www.merchant.geidea.net/eg/merchant-portal">بوابة جيديا مصر ↗</a>
+        {mode==='test'&& <a target="_blank" rel="noopener noreferrer" href="https://docs.geidea.net/docs/test-cards">بطاقات الاختبار ↗</a>}
+      </div>
+      {last&&<div className={styles.geideaStatus} role="status">
+        <div><strong>آخر اختبار · {labels[last.state]}</strong>
+          <time dateTime={last.updatedAt}>{new Date(last.updatedAt).toLocaleString('ar-EG')}</time>
+        </div>
+        <button type="button" className="secondary" disabled={busy} onClick={refresh}>تحديث النتيجة</button>
+      </div>}
       <form key={mode} className={styles.geideaForm} onSubmit={submit} autoComplete="off">
         <label>Merchant Public Key<input dir="ltr" name="publicKey" type="password" autoComplete="off" required maxLength={256}/></label>
         <label>API Password<input dir="ltr" name="apiPassword" type="password" autoComplete="new-password" required maxLength={512}/></label>

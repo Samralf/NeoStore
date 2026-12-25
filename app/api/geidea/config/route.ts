@@ -3,12 +3,13 @@ import {consumeRateLimit} from '../../../../lib/security';
 import {originAllowed,reply} from '../../../../lib/paymob';
 import {paymentConfig} from '../../../../lib/payments';
 import {createSession,credentials,geideaCheckout,saveCredentials,webhookUrl,type Mode} from '../../../../lib/geidea';
-import {insertAttempt,setupGeidea} from '../../../../lib/geidea-attempts';
+import {insertAttempt,lastGeideaTest,setupGeidea} from '../../../../lib/geidea-attempts';
 
 async function summary() {
   const describe = async (mode:Mode)=>{
     const profile = await credentials(mode);
-    return profile ? {savedAt:profile.updated} : null;
+    if (!profile) return null;
+    return {savedAt:profile.updated,lastTest:mode==='test'?await lastGeideaTest(profile.cipher):null};
   };
   return {test:await describe('test'),live:await describe('live'),webhook:webhookUrl()};
 }

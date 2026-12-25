@@ -22,3 +22,7 @@
 .geideaForm button{min-height:46px}
 .geideaUrl{display:grid;gap:8px;margin:24px 0 8px}
 .geideaUrl input{font-size:14px}
+.geideaLinks,.geideaStatus{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:12px 0}
+.geideaLinks a{display:inline-flex;align-items:center;min-height:40px;color:#1459a4;text-decoration:underline;text-underline-offset:4px;font-size:14px}
+.geideaStatus{justify-content:space-between;padding:14px 16px;border-radius:12px;background:#eff5fc}
+.geideaStatus time{display:block;color:#425a76;font-size:13px;margin-top:5px}

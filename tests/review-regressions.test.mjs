@@ -453,9 +453,15 @@ test('Geidea settings, hosted sessions, signed receipts and atomic stock release
       detailedResponseMessage:'The operation was successful',...extra}));
   };
   const {reference:testRef}=await (await config.POST(post({action:'test'}))).json();
+  const testSummary=async()=> (await (await config.GET(new Request(origin))).json()).test.lastTest;
+  assert.equal((await testSummary()).state,'pending');
   assert.equal(session.amount,10);
   assert.equal((await notify(profile,testRef,10,crypto.randomUUID())).status,200);
   assert.equal((await get(testRef)).state,'paid');
+  assert.equal((await testSummary()).state,'paid');
+  assert.deepEqual(Object.keys(await testSummary()).sort(),['state','updatedAt']);
+  assert.equal((await config.POST(post({...profile,apiPassword:crypto.randomUUID()}))).status,200);
+  assert.equal(await testSummary(),null);
   assert.deepEqual(snapshot(),baseline);
   assert.equal((await config.POST(post(live))).status,200);
   const metadata=await (await config.GET(new Request(origin))).text();

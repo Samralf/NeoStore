@@ -20,9 +20,10 @@ const topics = [
   {id:'account', title:'الحساب والأمان', icon:'◇', Component:AccountSettings},
 ];
 
-export default function SettingsTabs(){
-  const [active,setActive]=useState(0);
-  const [visited,setVisited]=useState(()=>new Set([0]));
+export default function SettingsTabs({initialTab}:{initialTab?:string}){
+  const first=Math.max(0,topics.findIndex(topic=>topic.id===initialTab));
+  const [active,setActive]=useState(first);
+  const [visited,setVisited]=useState(()=>new Set([first]));
   const buttons=useRef<(HTMLButtonElement|null)[]>([]);
   function select(index:number){setActive(index);setVisited(previous=>new Set([...previous,index]));}
   // RTL arrow navigation with a single tab stop, plus Home / End shortcuts.
